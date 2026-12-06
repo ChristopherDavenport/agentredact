@@ -5,6 +5,15 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 minor
 versions may break the API.
 
+## Unreleased
+
+### Changed
+
+- Dependencies: agentsession v0.0.42, up from v0.0.40, openresponses
+  v0.0.22, up from v0.0.20, agentpolicy v0.0.20, up from v0.0.19, and
+  agentturn v0.0.44, up from v0.0.35, with agenttool v0.0.31, up from
+  v0.0.29, as an indirect requirement of the root and `cmd/agentredact`.
+
 ## v0.0.5 - 2026-11-16
 
 ### Changed
