@@ -10,15 +10,15 @@ go 1.25.0
 // run pkg@version refuse a module carrying any replace, so a command
 // meant for go install lives in a module of its own (AGENTS.md).
 require (
-	github.com/ChristopherDavenport/agentpolicy v0.0.21
+	github.com/ChristopherDavenport/agentpolicy v0.0.22
 	github.com/ChristopherDavenport/agentredact/secrets v0.0.6
-	github.com/ChristopherDavenport/agentsession v0.0.43
-	github.com/ChristopherDavenport/openresponses v0.0.22
+	github.com/ChristopherDavenport/agentsession v0.0.45
+	github.com/ChristopherDavenport/openresponses v0.0.23
 )
 
 require (
-	github.com/ChristopherDavenport/agenttool v0.0.32 // indirect
-	github.com/ChristopherDavenport/agentturn v0.0.45 // indirect
+	github.com/ChristopherDavenport/agenttool v0.0.36 // indirect
+	github.com/ChristopherDavenport/agentturn v0.0.49 // indirect
 )
 
 replace github.com/ChristopherDavenport/agentredact/secrets => ./secrets

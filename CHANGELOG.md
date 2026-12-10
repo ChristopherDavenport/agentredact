@@ -20,6 +20,12 @@ versions may break the API.
   `publish.ExportDataset` refuses a manifest that lists a session with
   a base without its origin. `Result.Published` and `Result.Held` stay
   in order of session ID.
+- Dependencies: agentsession v0.0.45, up from v0.0.43, so a redacted
+  session is now written in format 0.24, which a reader of 0.22
+  refuses; agentpolicy v0.0.22, up from v0.0.21; openresponses v0.0.23,
+  up from v0.0.22; and agentturn v0.0.49, up from v0.0.45, with
+  agenttool v0.0.36, up from v0.0.32, as indirect requirements. The
+  root and `cmd/agentredact` require the same versions.
 
 ## v0.0.6 - 2026-12-05
 
