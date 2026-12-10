@@ -110,8 +110,9 @@ func (m Manifest) Check(ctx context.Context, st agentsession.Store) error {
 // does not let it carry ([agentredact.SessionReport.CarriesBlob]), and
 // a verdict of every judge covering that exact state (the scan by
 // default). A hash the session's text held was replaced by the
-// redaction and is never followed. A session that fails any is an
-// error, and nothing is exported.
+// redaction and is never followed. A session with a base is exported
+// only with the session it was forked from, which m must list. A
+// session that fails any is an error, and nothing is exported.
 //
 // For each session it writes <id>/atif.json, its main trajectory's ATIF
 // document with no passthrough (export.NoPassthrough), written by
@@ -164,6 +165,15 @@ func ExportDataset(ctx context.Context, from agentsession.Store, m Manifest, dir
 			return fmt.Errorf("publish: %s may not leave: %s", e.Session, reason)
 		}
 		sessions[e.Session] = red
+	}
+	// A session with a base is exported with the session it was forked
+	// from, whose entries its trajectory opens with, as Publish holds
+	// it: the manifest lists that session, which the loop above held to
+	// the same checks.
+	for _, e := range m.Entries {
+		if h := sessions[e.Session].Header(); h.Base != "" && sessions[h.ParentSession] == nil {
+			return fmt.Errorf("publish: %s may not leave: %s", e.Session, afterOrigin(h.ParentSession))
+		}
 	}
 	var blobs export.Blobs
 	if br, ok := from.(agentsession.BlobReader); ok {

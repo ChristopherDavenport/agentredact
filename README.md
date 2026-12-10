@@ -486,6 +486,11 @@ session referencing any other, one the pass could not redact or one
 the report does not name, is held, and the reason names the blob. A
 hash written in text is never followed or carried. `ExportDataset`
 holds a session to the same rule, and writes no blob.
+A session with a base, a fork or a subsession that inherited its
+parent's conversation, opens with entries of the session it was forked
+from, so it is published only with that session and after it: one
+whose origin is held is held too, naming the origin, and
+`ExportDataset` refuses a manifest that lists it without its origin.
 Open the target set to hold only redacted entries (`WithRedactedOnly`,
 `MemoryRedactedOnly`): an original, or a verdict, sent there by mistake
 is refused. `Result.Published` names each session as a manifest does,

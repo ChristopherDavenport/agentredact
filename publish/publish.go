@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
+	"strings"
 
 	"github.com/ChristopherDavenport/agentredact"
 	"github.com/ChristopherDavenport/agentsession"
@@ -87,12 +87,26 @@ var ErrNotRedacted = errors.New("publish: the session holds an entry that is not
 // followed or carried (agentredact#23). A session the
 // target refuses is held with the refusal; the error returned joins the
 // failures that stopped a session part way.
+//
+// A session with a base, a fork or a subsession that inherited its
+// parent's context, opens with entries of the session it was forked
+// from, and the target is sent them with it. So it is published after
+// that session, and only with it: when the session its header names in
+// parent_session is published in the same run, which Publish orders
+// origins first for. One whose origin is held, for whatever reason, is
+// held too, and says so: the origin's conversation up to the base would
+// otherwise leave under the fork's clearance while the origin itself may
+// not. An origin that grew since it was judged holds its forks until it
+// is judged again.
 func Publish(ctx context.Context, from, to agentsession.Store, opts Options) (*Result, error) {
 	g, err := newGate(opts)
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
+	// origin is the session each listed session with a base names as
+	// the one it was forked from.
+	origin := map[string]string{}
 	for sum, err := range from.List(ctx, agentsession.ListFilter{}) {
 		if err != nil {
 			return nil, fmt.Errorf("publish: listing the private store: %w", err)
@@ -100,6 +114,9 @@ func Publish(ctx context.Context, from, to agentsession.Store, opts Options) (*R
 		h := sum.Header
 		if h.Redacted && h.RedactedFrom != nil && h.RedactedFrom.Profile == opts.Profile && agentsession.VerifiesAsRedacted(h) {
 			ids = append(ids, h.ID)
+			if h.Base != "" {
+				origin[h.ID] = h.ParentSession
+			}
 		}
 	}
 	// A session the store pass failed before writing anything, such as
@@ -115,10 +132,10 @@ func Publish(ctx context.Context, from, to agentsession.Store, opts Options) (*R
 			listed[rp.Redaction] = true
 		}
 	}
-	sort.Strings(ids)
 	res := &Result{}
 	var errs []error
-	for _, id := range ids {
+	published := map[string]bool{}
+	for _, id := range originsFirst(ids, origin) {
 		hold := func(reason string) { res.Held = append(res.Held, Held{Session: id, Reason: reason}) }
 		red, blobs, reason, err := g.check(ctx, from, id)
 		if err != nil {
@@ -128,15 +145,68 @@ func Publish(ctx context.Context, from, to agentsession.Store, opts Options) (*R
 			hold(reason)
 			continue
 		}
+		// The header read now, not the listing's: the session is what
+		// leaves.
+		if h := red.Header(); h.Base != "" && !published[h.ParentSession] {
+			hold(afterOrigin(h.ParentSession))
+			continue
+		}
 		n, err := push(ctx, from, to, red, blobs)
 		if err != nil {
 			hold("the target refused it")
 			errs = append(errs, fmt.Errorf("publish: %s: %w", id, err))
 			continue
 		}
+		published[id] = true
 		res.Published = append(res.Published, Published{Session: id, Head: red.Leaf(), Appended: n})
 	}
+	// Reported by ID, whatever order they were pushed in.
+	slices.SortFunc(res.Published, func(a, b Published) int { return strings.Compare(a.Session, b.Session) })
+	slices.SortFunc(res.Held, func(a, b Held) int { return strings.Compare(a.Session, b.Session) })
 	return res, errors.Join(errs...)
+}
+
+// originsFirst returns ids ordered so that a session comes after the
+// session origin says it was forked from, and by ID among sessions as
+// deep: a fork of a fork after the fork, after the origin. A chain that
+// names itself, which no store makes, is cut where it closes.
+func originsFirst(ids []string, origin map[string]string) []string {
+	depth := map[string]int{}
+	var depthOf func(id string, seen map[string]bool) int
+	depthOf = func(id string, seen map[string]bool) int {
+		if d, ok := depth[id]; ok {
+			return d
+		}
+		o, forked := origin[id]
+		if !forked || seen[id] {
+			return 0
+		}
+		seen[id] = true
+		d := depthOf(o, seen) + 1
+		depth[id] = d
+		return d
+	}
+	out := slices.Clone(ids)
+	for _, id := range out {
+		depthOf(id, map[string]bool{})
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		if d := depth[a] - depth[b]; d != 0 {
+			return d
+		}
+		return strings.Compare(a, b)
+	})
+	return out
+}
+
+// afterOrigin is the reason a session with a base is held while the
+// session it was forked from, origin, a redacted session's ID or
+// nothing, is not published with it.
+func afterOrigin(origin string) string {
+	if origin == "" {
+		return "it has a base and names no session it was forked from: a session with a base leaves only after that session"
+	}
+	return "it was forked from " + origin + ", which is not published: a session with a base opens with that session's entries, and leaves only after it"
 }
 
 // gate is what a session must pass to leave the private store, by

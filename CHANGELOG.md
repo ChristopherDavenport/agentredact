@@ -5,6 +5,22 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 minor
 versions may break the API.
 
+## Unreleased
+
+### Changed
+
+- `publish.Publish` publishes a session with a base only with the
+  session it was forked from, and after it. A fork, or a subsession
+  that inherited its parent's conversation, opens with its origin's
+  entries, and was pushed whole once its own judges cleared it, so the
+  origin's conversation up to the base could leave while the origin
+  itself was held. Such a session is now held while the session its
+  header names in `parent_session` is not published in the same run,
+  with a reason naming it; origins are pushed first.
+  `publish.ExportDataset` refuses a manifest that lists a session with
+  a base without its origin. `Result.Published` and `Result.Held` stay
+  in order of session ID.
+
 ## v0.0.6 - 2026-12-05
 
 ### Changed
