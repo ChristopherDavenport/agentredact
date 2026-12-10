@@ -5,6 +5,28 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 minor
 versions may break the API.
 
+## Unreleased
+
+### Changed
+
+- `publish.Publish` publishes a session with a base only with the
+  session it was forked from, and after it. A fork, or a subsession
+  that inherited its parent's conversation, opens with its origin's
+  entries, and was pushed whole once its own judges cleared it, so the
+  origin's conversation up to the base could leave while the origin
+  itself was held. Such a session is now held while the session its
+  header names in `parent_session` is not published in the same run,
+  with a reason naming it; origins are pushed first.
+  `publish.ExportDataset` refuses a manifest that lists a session with
+  a base without its origin. `Result.Published` and `Result.Held` stay
+  in order of session ID.
+- Dependencies: agentsession v0.0.45, up from v0.0.43, so a redacted
+  session is now written in format 0.24, which a reader of 0.22
+  refuses; agentpolicy v0.0.22, up from v0.0.21; openresponses v0.0.23,
+  up from v0.0.22; and agentturn v0.0.49, up from v0.0.45, with
+  agenttool v0.0.36, up from v0.0.32, as indirect requirements. The
+  root and `cmd/agentredact` require the same versions.
+
 ## v0.0.6 - 2026-12-05
 
 ### Changed

@@ -323,7 +323,10 @@ bytes; every redacted session verifies, its request hashes included.
    originals stays with the holder of the key. Each header's
    `redacted_from.session` is the original's keyed pseudonym (0.19),
    which leads nowhere without the key.
-5. **Publish** (#6, `publish`): push the sessions the store pass holds
+5. **Publish** (#6, `publish`): a session with a base leaves only
+   with the session it was forked from, after it, since its file opens
+   with that session's entries; one whose origin is held is held.
+   Push the sessions the store pass holds
    publishable and the required judges cleared at their judged entry to
    a store set to hold only redacted entries, so an original sent by
    mistake is refused (a redacted-only remote refuses a push before any
