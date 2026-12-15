@@ -5,6 +5,14 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 minor
 versions may break the API.
 
+## Unreleased
+
+### Security
+
+- The environment profile now blanks an env entry's checkouts, which it
+  left before: their paths, repositories, branches and upstreams, and
+  the normalised records that named them (#29).
+
 ## v0.0.7 - 2026-12-10
 
 ### Changed

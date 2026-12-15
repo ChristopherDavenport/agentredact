@@ -678,6 +678,67 @@ func TestEnvironment(t *testing.T) {
 	}
 }
 
+// TestEnvironmentBlanksCheckouts: an env entry's checkouts come out with
+// none, and the normalised records that named them are dropped with
+// them, the blanked record naming checkouts.
+func TestEnvironmentBlanksCheckouts(t *testing.T) {
+	checkouts := []agentsession.Checkout{
+		{
+			Path:     "/srv/fake-worktree",
+			Repo:     "fake-common-dir",
+			Branch:   "fake-branch",
+			VCS:      &agentsession.VCS{System: "git", Revision: fakeRevision},
+			Upstream: &agentsession.Upstream{Name: "origin/fake-upstream", Revision: fakeRevision},
+		},
+		{Path: "fake-sub/checkout", Repo: "fake-common-dir"},
+	}
+	fakes := []string{"fake-worktree", "fake-common-dir", "fake-branch", "fake-upstream", "fake-sub"}
+	cases := []struct {
+		name       string
+		id         string
+		checkouts  []agentsession.Checkout
+		normalised []agentsession.Normalisation
+	}{
+		{"checkouts", "orig-checkouts-1", checkouts, nil},
+		{"a normalised record naming one", "orig-checkouts-2", checkouts, []agentsession.Normalisation{{At: "/checkouts/0/path", Was: `"/srv/fake-worktree"`}}},
+		{"an empty list", "orig-checkouts-3", []agentsession.Checkout{}, nil},
+	}
+	for _, tc := range cases {
+		c := &clock{}
+		s := newOriginal(tc.id)
+		env := agentsession.NewEnvEntry(fakeHome)
+		env.Checkouts = tc.checkouts
+		env.Normalised = tc.normalised
+		appendAt(t, s, c, env)
+		res := redact(t, Profile{Name: "checkouts@1", Entries: []EntryRedactor{Environment()}}, s, nil)
+		envs := 0
+		for _, e := range agentsession.FileOrder(res.Session) {
+			got, ok := e.(*agentsession.EnvEntry)
+			if !ok {
+				continue
+			}
+			envs++
+			if got.Checkouts != nil {
+				t.Errorf("%s: kept checkouts %+v", tc.name, got.Checkouts)
+			}
+			for _, n := range got.Normalised {
+				if strings.HasPrefix(n.At, "/checkouts") {
+					t.Errorf("%s: kept the normalised record %+v", tc.name, n)
+				}
+			}
+		}
+		if envs != 1 {
+			t.Errorf("%s: %d env entries, want 1", tc.name, envs)
+		}
+		file := fileOf(t, res.Session)
+		for _, v := range fakes {
+			if bytes.Contains(file, []byte(v)) {
+				t.Errorf("%s: kept %q:\n%s", tc.name, v, file)
+			}
+		}
+	}
+}
+
 func TestImagesPlaceholder(t *testing.T) {
 	data := DefaultImagePlaceholder[len("data:image/png;base64,"):]
 	raw, err := base64.StdEncoding.DecodeString(data)

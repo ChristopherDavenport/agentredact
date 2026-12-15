@@ -18,6 +18,8 @@ import (
 //   - files, the paths read and written and their content hashes,
 //     which would let anyone holding a guessed file confirm it;
 //   - tools, the tool versions installed;
+//   - checkouts, the trees the session worked in, with their paths, the
+//     repositories they belong to, their branches and upstreams;
 //   - every member the format does not define, a harness's namespaced
 //     members among them;
 //   - the normalised records of those members, which hold their
@@ -56,7 +58,7 @@ func (environment) RedactEntry(c *EntryContext, e agentsession.Entry) (agentsess
 	if !ok {
 		return e, nil
 	}
-	blanked := map[string]bool{"cwd": true, "vcs": true, "files": true, "tools": true, "workspace": true}
+	blanked := map[string]bool{"cwd": true, "vcs": true, "files": true, "tools": true, "workspace": true, "checkouts": true}
 	for k := range env.Unknown {
 		blanked[k] = true
 	}
@@ -64,7 +66,7 @@ func (environment) RedactEntry(c *EntryContext, e agentsession.Entry) (agentsess
 	if env.Workspace != nil {
 		kind = env.Workspace.Kind // as the string redactors left it
 	}
-	env.CWD, env.VCS, env.Files, env.Tools, env.Unknown = "", nil, nil, nil, nil
+	env.CWD, env.VCS, env.Files, env.Tools, env.Unknown, env.Checkouts = "", nil, nil, nil, nil, nil
 	n, err := workspaceOrdinal(c)
 	if err != nil {
 		return nil, err
