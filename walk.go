@@ -69,9 +69,21 @@ type redaction struct {
 	// change.
 	probe func(string) string
 	// claims are the strings of the entry being rewritten that name a
-	// session or a hash by no reference of the format, and what is written
-	// for each: see claimed.
-	claims map[string]string
+	// session by no reference of the format, or hold something encoded, and
+	// what is written for each, and hashes those that are a hash: see
+	// claimed. about are the sessions claimed so far, and unknown the hashes
+	// in the text that are nobody's known.
+	claims        map[string]string
+	hashes, about map[string]bool
+	unknown       map[string]bool
+	// known says whether a hash is of an entry of a session redacted with
+	// this one, given whether a session is one, and quotes whether a session
+	// names its parent's entries by those standing for them; nil outside a
+	// pass over a store.
+	known, given, quotes func(string) bool
+	// foreign are the findings of unknown hashes, which hold when the
+	// session is about one not given.
+	foreign []Finding
 	// images says the profile replaces images ([Images]); mediaType
 	// gives a sidecar blob's media type, when the caller can.
 	images    bool
@@ -791,7 +803,14 @@ func (r *redaction) build(pos int, e agentsession.Entry, m Made, parent string) 
 		n.Base().Timestamp = r.stamp(e.Base().Timestamp) // never a clock
 	}
 	findings := &r.res.Findings
-	if err := inspect(n, pos, findings, r.images, r.allIdents); err != nil {
+	if err := inspect(n, pos, findings, r.images, r.allIdents, func(at, s string) {
+		if dataPlaceholder.MatchString(s) {
+			*findings = append(*findings, Finding{Kind: FindingEncodedData, Position: pos, At: at, Redactor: "redact", Message: "data encoded as something other than text removed whole: no redactor could read it"})
+		}
+		if slices.ContainsFunc(hexRun.FindAllString(s, -1), func(h string) bool { return r.unknown[h] }) {
+			r.foreign = append(r.foreign, Finding{Kind: FindingForeignHash, Position: pos, At: at, Redactor: "redact", Message: "a hash kept in the text of a session that is about another, which the redaction was not given: it may be of an entry there, and confirm a guess at it"})
+		}
+	}); err != nil {
 		return nil, err
 	}
 	names, err := memberNames(n, pos, r.probe)

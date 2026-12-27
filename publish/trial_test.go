@@ -86,6 +86,8 @@ const (
 	judgeID  = "native-judge-0004"
 	callerID = "native-caller-0005"
 	originID = "native-origin-0006"
+	linkID   = "native-linked-0007" // beside a link's url
+	namedID  = "native-named-0008"  // in a trigger's callee
 )
 
 var nativeIDs = []string{mainID, otherID, calleeID, judgeID, callerID, originID}
@@ -136,7 +138,7 @@ func build(t *testing.T, plain bool, put func(data, typ string) string) *built {
 	asked.Source = &agentsession.Trigger{Kind: "a2a", Ref: "ref-" + mk("TRIGREF"), Source: "src-" + mk("TRIGSRC")}
 	for k, v := range map[string]any{
 		"session": callerID, "call": "call-" + mk("TRIGCALL"),
-		"callee":     map[string]any{"url": "https://" + mk("TRIGCALLEEURL") + ".invalid/a", "task": mk("TRIGCALLEETASK"), "context": mk("TRIGCALLEECTX"), "session": calleeID},
+		"callee":     map[string]any{"url": "https://" + mk("TRIGCALLEEURL") + ".invalid/a", "task": mk("TRIGCALLEETASK"), "context": mk("TRIGCALLEECTX"), "session": namedID},
 		"odd member": mk("TRIGODDVAL"),
 		"task":       mk("TRIGTASK"),
 	} {
@@ -169,7 +171,7 @@ func build(t *testing.T, plain bool, put func(data, typ string) string) *built {
 	disp.IdempotencyKey = mk("IDEMKEY")
 	app(t, s, disp)
 	link := app(t, s, agentsession.NewCalleeSubsessionLink("call-a", agentsession.Callee{
-		URL: "https://" + mk("LINKURL") + ".invalid/a2a", Task: "task-" + mk("LINKTASK"), Context: "ctx-" + mk("LINKCTX"), Session: calleeID}))
+		URL: "https://" + mk("LINKURL") + ".invalid/a2a", Task: "task-" + mk("LINKTASK"), Context: "ctx-" + mk("LINKCTX"), Session: linkID}))
 	out := openresponses.NewFunctionCallOutput("call-a", "interim "+mk("OUTINTERIM"))
 	agentsession.MarkInterim(out, "task-"+mk("INTERIMTASK"))
 	app(t, s, agentsession.NewResult("call-a", callEntry, out))
@@ -340,11 +342,13 @@ func TestNothingLeaves(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer private.Close()
+			blobs := map[string]string{}
 			b := build(t, tt.plain, func(data, typ string) string {
 				h, err := private.PutTypedBlob(ctx, []byte(data), typ)
 				if err != nil {
 					t.Fatal(err)
 				}
+				blobs[strings.TrimPrefix(h, "sha256:")] = "the hash of an original blob"
 				return h
 			})
 			for _, s := range []*agentsession.Session{b.other, b.main} {
@@ -401,11 +405,15 @@ func TestNothingLeaves(t *testing.T) {
 			}
 
 			gone := original(b)
-			// Another system's word for its session, which the format has be
-			// text, and an ID no reference, claim or trigger of the session
-			// is, in a member of the header.
-			delete(gone, calleeID)
+			// linkID and namedID may be left: another system's word for its
+			// session, which the format has be text; and callerID, which a
+			// member of the header names by no claim's shape.
 			delete(gone, callerID)
+			if tt.gone == nil { // the rules change what the blobs hold
+				for h, what := range blobs {
+					gone[h] = what
+				}
+			}
 			for m := range markers {
 				name := strings.TrimSuffix(strings.TrimPrefix(m, "MRK"), "KRM")
 				if tt.gone == nil && !slices.Contains(names, name) || slices.Contains(tt.gone, name) {

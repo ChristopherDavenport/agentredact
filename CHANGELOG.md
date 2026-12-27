@@ -16,16 +16,24 @@ where it differs.
 
 - **What a record says of another session, in words the format does not
   define, kept its native ID and the original hashes**: the `origins` an agent
-  claimed (`a2a-mcp:reached`), a judge's assessment, the session a message's
-  trigger names, an event's data. In every profile the session is now named by
-  its redaction, and an entry of this session by the one standing for it,
-  wherever text holds its hash. Any other SHA-256 in data the format does not
-  define, whoever wrote it, is `[REDACTED hash#<n>]` (counted under `hash`),
-  since one of what the original held confirms a guess at it: a judge's
+  claimed (`a2a-mcp:reached`), a judge's assessment and the view and answer in
+  its own session, the session a message's trigger names, an event's data. In
+  every profile the session is now named by its redaction; the hash of an
+  entry, wherever it stands in a string, is that of the entry standing for it,
+  in this session or in the parent it judged, was forked or went on from, or
+  `[REDACTED hash#<n>]` (counted under `hash`) for one left out or of any
+  other session of the store; and any other SHA-256 that is a string of data
+  the format does not define, whoever wrote it, is such a placeholder, since
+  one of what the original held confirms a guess at it: a judge's
   `view_hash`, the `request_hash` a compaction's `fold` repeats, the hashes of
-  memories, skills and rules files.
+  memories, skills and rules files. A hash nobody knows, kept in the text of a
+  session about one the redaction was not given, is the new
+  `FindingForeignHash`, which holds the session.
 - **Text in base64 in such data, as the patch of an `agenteval:snapshot`, was
-  read by no string redactor.** It is now redacted decoded.
+  read by no string redactor.** It is now redacted decoded, in either
+  alphabet, wrapped or nested. What decodes to no text is removed whole
+  (`[REDACTED data#<n>]`), with the new `FindingEncodedData`, which holds
+  nothing.
 - **A name the format keeps was reported only at the top level of an `item`
   entry's item.** One the string redactors would change now is at any depth,
   as in an event's data, in every entry that holds an item, in a tool's
@@ -35,6 +43,11 @@ where it differs.
 
 ### Changed
 
+- A store pass keeps some fifty bytes for every entry of every original, to
+  know a hash a text quotes, and takes a session after the parent it quotes.
+  It reads no session more than once for it, but where `StoreOptions.Select`
+  chose some and a text holds a hash none of them knows: the others are then
+  read once.
 - **Format 0.28: the request of a compaction's summary is redacted.** Its
   settings (instructions, tools, the texts of its `omit`, `extra`), the
   items it added, and their images and blobs pass the rules, the findings,

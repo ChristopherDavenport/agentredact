@@ -220,6 +220,15 @@ const (
 	// tool or a text format the entry holds, at its place, such as "/item"
 	// or "/request/config/tools/0"; and a presentation's maker, at "/by".
 	FindingMemberName FindingKind = "member-name"
+	// FindingForeignHash: a hash kept in the text of a session that is about
+	// another, a judge's of what it judged, which the redaction was not
+	// given: it may be of an entry there.
+	FindingForeignHash FindingKind = "foreign-hash"
+	// FindingEncodedData: data the format does not define that was encoded as
+	// something other than text, compressed or binary, removed whole since no
+	// redactor could read it. It keeps nothing, and holds no session
+	// ([SessionReport.Publishable]).
+	FindingEncodedData FindingKind = "encoded-data"
 	// FindingRedactor: what a profile's own redactor reported through
 	// [EntryContext.Report].
 	FindingRedactor FindingKind = "redactor"

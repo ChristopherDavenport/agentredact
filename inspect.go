@@ -23,7 +23,7 @@ import (
 //
 // A string or a member name holding a spelling of a value ids holds is
 // reported as an identity value, by its pointer, never the value.
-func inspect(e agentsession.Entry, pos int, findings *[]Finding, images bool, ids *identities) error {
+func inspect(e agentsession.Entry, pos int, findings *[]Finding, images bool, ids *identities, each func(at, s string)) error {
 	data, err := agentsession.MarshalEntry(e)
 	if err != nil {
 		return err
@@ -41,6 +41,7 @@ func inspect(e agentsession.Entry, pos int, findings *[]Finding, images bool, id
 	walk = func(v any, at, member string) error {
 		switch x := v.(type) {
 		case string:
+			each(at, x)
 			if ids.found(x) {
 				report(FindingIdentity, at, "a value an identity member of the original names, in one of its spellings")
 			}

@@ -76,6 +76,15 @@ type options struct {
 	resolve   func(id string) (*agentsession.Session, error)
 	mediaType func(hash string) string
 	blobs     func(hash string) ([]byte, string, error)
+	// known, given and names are what a pass over a store knows of its
+	// sessions: whether a hash is an entry's of one, whether it holds one,
+	// and whether one names its parent's entries by those standing for them.
+	known, given, names func(string) bool
+}
+
+// withPass gives [Redact] what a pass knows.
+func withPass(known, given, names func(string) bool) Option {
+	return func(o *options) { o.known, o.given, o.names = known, given, names }
 }
 
 // WithMediaTypes tells [Redact] the media type of a sidecar blob the
@@ -287,11 +296,11 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 //
 // A session or an entry named by a word of the writer's own is no reference
 // of the format, and is not kept either: the hash of an entry of this session
-// that is a whole string of text is that of the entry standing for it; the
-// session beside an entry or a call, such as the origin an agent claimed for
-// its words, and the one a trigger names, are named by their redaction; and
-// every other hash in data the format does not define, and in such a claim, is
-// "[REDACTED hash#<n>]". Text such data holds in base64 is redacted decoded.
+// anywhere in text is that of the entry standing for it; the session beside an
+// entry or a call, such as the origin an agent claimed for its words, and the
+// one a trigger names, are named by their redaction; and every other hash that
+// is a string of data the format does not define, or in such a claim, is
+// "[REDACTED hash#<n>]". What such data holds encoded is redacted decoded.
 //
 // An original that is a fork, one with a base, is redacted without a
 // base unless an origin is given: its prefix is redacted into entries of
@@ -396,6 +405,7 @@ func redactSession(p Profile, key Key, original, existing *agentsession.Session,
 	}
 	r.mediaType = o.mediaType
 	r.readBlob = o.blobs
+	r.known, r.given, r.quotes = o.known, o.given, o.names
 	if o.origin != nil {
 		if err := r.forkFrom(o.origin); err != nil {
 			return nil, err
@@ -444,6 +454,9 @@ func redactSession(p Profile, key Key, original, existing *agentsession.Session,
 	if err := r.checkRecords(); err != nil {
 		return nil, err
 	}
+	if len(r.foreign) > 0 && r.aboutAnother() {
+		r.res.Findings = append(r.res.Findings, r.foreign...)
+	}
 	if len(r.res.Blobs) == 0 {
 		r.res.Blobs = nil
 	}
@@ -482,6 +495,8 @@ func newRedaction(p Profile, key Key, original *agentsession.Session, along Alon
 		placed:   map[string]*placed{},
 		along:    along,
 		decided:  map[string]blobDecision{},
+		about:    map[string]bool{},
+		unknown:  map[string]bool{},
 	}
 	r.redID = names.ID()
 	r.images = slices.ContainsFunc(p.Entries, func(e EntryRedactor) bool { _, ok := e.(images); return ok })
@@ -493,7 +508,13 @@ func newRedaction(p Profile, key Key, original *agentsession.Session, along Alon
 	chain := Chain(append(append([]StringRedactor{r.claimed, ids, blobsInText}, p.Strings...), func(s string, ph *Placeholders) string {
 		return r.idents.replace(s, ph)
 	})...)
-	r.f = func(s string) string { return chain(s, r.ph) }
+	r.f = func(s string) string {
+		// Before the chain, which keeps a data URL's payload from the rules.
+		if to, ok := r.claims[s]; ok {
+			s = to
+		}
+		return chain(s, r.ph)
+	}
 	// probe is the same rules writing nothing down: no number taken, no
 	// count, for asking whether a name would change.
 	r.probe = func(s string) string { return chain(s, nil) }
