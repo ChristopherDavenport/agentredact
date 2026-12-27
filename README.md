@@ -233,41 +233,43 @@ are re-pointed. The rest is text to it: an origin an agent claimed, a judge's
 account of what it judged, the caller a trigger names, an event's data. Every
 redaction reads these, whatever the profile:
 
-- **The hash of an entry**, `sha256:` and 64 hex or the 64 alone, wherever it
-  stands in a string, an item's and a judge's answer included: one of this
-  session becomes that of the entry standing for it. So does one of the
-  session's parent, which it judged, was forked or went on from, unless a call
-  of the parent started it; that of any other session the store holds, and of
-  an entry left out, becomes `[REDACTED hash#<n>]`.
+- **The hash of an entry of this session**, a fork's prefix included,
+  `sha256:` and 64 hex or the 64 alone, becomes that of the entry standing for
+  it wherever it stands in a string, and `[REDACTED hash#<n>]` when that was
+  left out.
 - **A session** beside an `entry` or a `call`, and the one a trigger names,
   becomes the ID of its redaction, held or not.
-- **Any other such hash** that is a whole string of data the format does not
-  define becomes `[REDACTED hash#<n>]` too: a kept hash of what the original
-  held confirms a guess at it. That data is a custom entry's `data`, an
-  outcome's `details` and the members of an entry or the header the format
-  does not define. One nobody knows in an item, or inside a longer text, can
-  be content, and is kept. In a session that is about one the redaction was
-  not given, its parent or one a record claims, it is a `foreign-hash`
-  finding, which holds the session.
-- **What such data holds in base64**, either alphabet, padded or not, wrapped
-  in lines of one length, after a `;base64,`, and up to three levels deep, is
-  redacted decoded and encoded again as it came, under a profile with string
-  rules. What decodes to no text (compressed, UTF-16, Latin-1, a NUL, binary)
-  cannot be read: from 64 characters on it is `[REDACTED data#<n>]` whole,
-  an `encoded-data` finding that holds nothing.
+- **Any other such hash** in data the format does not define becomes
+  `[REDACTED hash#<n>]` too: a kept hash of what the original held confirms a
+  guess at it. That data is a custom entry's `data`, an outcome's `details` and
+  the members of an entry or the header the format does not define.
+- **In a session that may be about another**, one with a `parent_session` and
+  no `spawned_by`, every other such hash in any text does as well, a digest a
+  tool printed among them. A judge's session quotes the entries it judged, and
+  nothing in its header says that it is a judge's; so a fork's and a continued
+  session's own entries are read this way too.
+- **What such data holds in base64**, either alphabet, padded or not, in pieces
+  of 20 characters or longer, in an armoured block or after a `;base64,`, and
+  up to three levels deep, is redacted decoded and encoded again in one piece,
+  under a profile with `Strings` or `Identity`. What decodes to no text
+  (compressed, UTF-16, Latin-1, a NUL, binary) cannot be read: from 64
+  characters on it is `[REDACTED data#<n>]` whole, an `encoded-data` finding
+  that holds nothing. Hex stays, and so does what lacks an upper case letter,
+  a lower case one or a digit, as most paths and names do.
 
-What this does not reach:
+What is written depends on the session alone, never on which others a store
+holds or when they came. What this does not reach:
 
-- another shape of hash inside a text, in an item, or under a profile with no
-  string rules: uppercase, 40 hex (SHA-1, a git revision), SHA-512,
-  `sha256-…`, a digest in base64, a cut one. As a whole string of such data, a
-  long one is taken for encoded data, and removed;
-- encoded text in an item or a tool's output, inside a longer text, more than
-  three levels deep, or in another encoding (hex, URL encoding, base32); and
-  what decodes to no text in under 64 characters. A name of 64 or more letters
-  and digits is taken for encoded data and removed;
-- a session that quotes one the store gets only later: its redaction is then
-  refused (`ErrResumeDiverged`); delete it, and the next pass writes it afresh.
+- in a session with no parent, or one a call started, a hash in the text of an
+  item that is no entry of its own is content, and kept: **it can be the hash
+  of an entry of another session**, as where a person pasted one;
+- another shape of hash: uppercase, 40 hex (SHA-1, a git revision), SHA-512,
+  `sha256-…`, a digest in base64, a cut one;
+- encoded text in an item or a tool's output, inside a longer text or after a
+  prefix that is no data URL's (`patch:…`), with a first piece under 20
+  characters, more than three levels deep, or in another encoding (hex, URL
+  encoding, base32); and what decodes to no text in under 64 characters. **A
+  profile with neither `Strings` nor `Identity` decodes nothing.**
 
 A callee in another system is that system's to name: the `session`, `url`,
 `task` and `context` of a link with a `url`, and the `callee` of a trigger,

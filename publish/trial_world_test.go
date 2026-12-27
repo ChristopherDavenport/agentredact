@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,6 +74,7 @@ func TestBase64(t *testing.T) {
 		_ = w.Close()
 		return buf.Bytes()
 	}
+	uneven := func(s string) string { return s[:20] + "\n" + s[20:50] + " " + s[50:] }
 	var utf16 []byte
 	for _, r := range string(text("UTF16")) {
 		utf16 = append(utf16, byte(r), byte(r>>8))
@@ -83,13 +85,18 @@ func TestBase64(t *testing.T) {
 		"URLSAFE": {url.EncodeToString(odd("URLSAFE")), out}, "RAWURL": {rawURL.EncodeToString([]byte(pad + mk("RAWURL") + " ??>>~~ \xc3\xbf x")), out},
 		"WRAPPED": {wrap(std.EncodeToString(text("WRAPPED")), 76, "\n") + "\n", out}, "WRAPPEDCRLF": {wrap(std.EncodeToString(text("WRAPPEDCRLF")), 64, "\r\n"), out},
 		"SPACED": {wrap(std.EncodeToString(text("SPACED")), 40, " "), out}, "SHORT": {std.EncodeToString([]byte(mk("SHORT"))), out},
+		"UNEVEN": {uneven(std.EncodeToString(text("UNEVEN"))), out}, "ARMOUR": {"-----BEGIN DATA-----\n" + wrap(std.EncodeToString(text("ARMOUR")), 64, "\n") + "\n-----END DATA-----\n", out},
 		"DATAURL": {"data:text/plain;base64," + std.EncodeToString(text("DATAURL")), out}, "PREFIXED": {"patch;base64," + std.EncodeToString(text("PREFIXED")), out},
 		"DOUBLE": {std.EncodeToString([]byte(std.EncodeToString(text("DOUBLE")))), std.EncodeToString([]byte(pad + out + " and more"))},
 	}
 	opaque := map[string]string{"GZIP": std.EncodeToString(gz(text("GZIP"))), "NUL": std.EncodeToString([]byte(pad + mk("NUL") + "\x00tail")),
 		"LATIN1": std.EncodeToString([]byte(pad + mk("LATIN1") + " caf\xe9")), "UTF16": std.EncodeToString(utf16), "PDF": "data:application/pdf;base64," + std.EncodeToString(append([]byte("%PDF-\xff"), text("PDF")...))}
 	kept := map[string]string{"prose": "the quick brown fox jumps over the lazy dog and then it goes on running for a while longer",
-		"short": std.EncodeToString([]byte("\xff\xfe\x00 nine bytes")), "words": std.EncodeToString([]byte("text no rule matches, and so written as it came")), "git": "da39a3ee5e6b4b0d3255bfef95601890afd80709"}
+		"short": std.EncodeToString([]byte("\xff\xfe\x00 nine bytes")), "words": std.EncodeToString([]byte("text no rule matches, and so written as it came")), "git": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+		"path": "/home/fakeuser/coding/golang/transparentai/worktrees/agentredact/publish/trialfile", "snake": "this_is_a_very_long_snake_case_identifier_name_for_some_tool_or_test_case_x",
+		"hex": strings.Repeat("0123456789abcdef", 5), "HEX": strings.Repeat("0123456789ABCDEF", 5), "mixed hex": strings.Repeat("0123456789abcDEF", 5),
+		// What the README says is not reached: another prefix, and a short piece.
+		"prefixed": "patch:" + std.EncodeToString(text("PREFIX")), "short piece": "QUJD " + std.EncodeToString(text("PIECE"))}
 	data := map[string]string{}
 	for n, v := range found {
 		data[n] = v[0]
@@ -124,9 +131,6 @@ func TestBase64(t *testing.T) {
 		dec, err := raw.DecodeString(strings.NewReplacer("-", "+", "_", "/", "=", "", " ", "", "\n", "", "\r", "").Replace(body))
 		if err != nil || !strings.Contains(string(dec), v[1]) || strings.Contains(string(dec), "MRK") {
 			t.Errorf("%s: written %q, which decodes to %q, %v", n, got[n], dec, err)
-		}
-		if strings.HasSuffix(v[0], "\n") != strings.HasSuffix(got[n], "\n") || strings.Contains(v[0], "\r\n") != strings.Contains(got[n], "\r\n") {
-			t.Errorf("%s: not wrapped as it came: %q", n, got[n])
 		}
 	}
 	for n := range opaque {
@@ -238,8 +242,8 @@ func buildWorld(t *testing.T) *world {
 // TestForkResumeJudge: a session, a fork of it and a judge's session of it,
 // redacted, grown and redacted again, are what a fresh redaction writes; no
 // original hash or native ID of any is in what is published, nor in what the
-// review's model reads, in a text or in data; and the judge's words name the
-// entry standing for the one it judged.
+// review's model reads, in a text or in data; and the judge's session is
+// written alike in a store without the one it judged.
 func TestForkResumeJudge(t *testing.T) {
 	ctx := context.Background()
 	call := func(c *agentredact.EntryContext, _ agentsession.Entry) bool {
@@ -330,34 +334,166 @@ func TestForkResumeJudge(t *testing.T) {
 					}
 				}
 			}
-			// The judge names the call by its redaction, or, left out, by a
-			// placeholder.
-			judge, err := target.Read(ctx, agentredact.RedactedID(trialKey, jID, p.Name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			judged, err := target.Read(ctx, agentredact.RedactedID(trialKey, oID, p.Name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want := "about entry [REDACTED hash#"
-			for _, e := range judged.Entries() {
-				if it, ok := e.(*agentsession.ItemEntry); ok && it.Item.ItemType() == openresponses.ItemTypeFunctionCall {
-					want = "about entry " + it.ID
-				}
-			}
-			if !strings.Contains(string(bytesOf(t, judge)), want) {
-				t.Errorf("the judge's answer lacks %q:\n%s", want, bytesOf(t, judge))
-			}
-			// Alone in a store the judge's session is held: what its text
-			// quotes may be of a session nobody gave.
 			alone := agentsession.NewMemoryStore()
 			load(alone, w.early[2])
-			held := pass(alone).Sessions[0]
-			if held.Publishable() || !slices.ContainsFunc(held.Findings, func(f agentredact.Finding) bool { return f.Kind == agentredact.FindingForeignHash }) {
-				t.Errorf("a judge's session without the one it judged: publishable %v, findings %+v", held.Publishable(), held.Findings)
+			if held := pass(alone).Sessions[0]; !held.Publishable() {
+				t.Errorf("a judge's session alone: %+v", held)
+			}
+			id := agentredact.RedactedID(trialKey, jID, p.Name)
+			a, err := alone.Read(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := target.Read(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(bytesOf(t, a), bytesOf(t, b)) || !bytes.Contains(bytesOf(t, a), []byte("about entry [REDACTED hash#")) {
+				t.Errorf("the judge's session alone:\n%s\nand beside the one it judged:\n%s", bytesOf(t, a), bytesOf(t, b))
 			}
 		})
+	}
+}
+
+// quoting is a session under parent whose text quotes entries of another.
+func quoting(t *testing.T, id, parent, spawnedBy string, quote ...string) *agentsession.Session {
+	t.Helper()
+	s := agentsession.New(agentsession.Header{ID: id, CreatedAt: t0, ParentSession: parent, SpawnedBy: spawnedBy})
+	app(t, s, agentsession.NewItemEntry(openresponses.UserText("at "+strings.Join(quote, " and "))))
+	return s
+}
+
+// TestOrder: what is written of a session is the same whichever others the
+// store holds, in whatever order they come and whichever are chosen, and no
+// pass fails: a judge's session, one that quotes another it does not name, a
+// child of a call, and a judged session that converges its judge's.
+func TestOrder(t *testing.T) {
+	ctx, p := context.Background(), agentredact.Profile{Name: "order@1"}
+	markers, tick = map[string]bool{}, 0
+	o := agentsession.New(agentsession.Header{ID: "native-o-2001", CreatedAt: t0})
+	e1 := app(t, o, agentsession.NewItemEntry(openresponses.UserText("o one")))
+	e2 := respondWith(t, o, "o-r1", agentsession.NewItemEntry(openresponses.AssistantText("o two")))[0]
+	j := quoting(t, "native-j-2002", o.ID(), "", e1, e2)
+	conv := agentsession.NewItemEntry(openresponses.UserText("o converges the judge"))
+	conv.Parents = []agentsession.EntryRef{{Session: j.ID(), Entry: j.Leaf()}}
+	app(t, o, conv)
+	all := []*agentsession.Session{o, j, quoting(t, "native-q-2004", "", "", e1), quoting(t, "native-c-2008", o.ID(), "call-x", e1)}
+	var want map[string][]byte
+	for _, order := range [][]int{{0, 1, 2, 3}, {1, 2, 3, 0}, {3, 0, 2, 1}, {2, 1, 0, 3}} {
+		st := agentsession.NewMemoryStore()
+		pass := func(o agentredact.StoreOptions) {
+			t.Helper()
+			if _, err := agentredact.RedactStore(ctx, st, p, trialKey, o); err != nil {
+				t.Fatalf("order %v: %v", order, err)
+			}
+		}
+		for _, i := range order {
+			if _, err := st.Import(ctx, bytes.NewReader(bytesOf(t, all[i])), true); err != nil {
+				t.Fatal(err)
+			}
+			pass(agentredact.StoreOptions{Select: func(h agentsession.Header) bool { return h.ID == all[i].ID() }})
+			pass(agentredact.StoreOptions{})
+		}
+		got := map[string][]byte{}
+		for _, s := range all {
+			red, err := st.Read(ctx, agentredact.RedactedID(trialKey, s.ID(), p.Name))
+			if err != nil {
+				t.Fatalf("order %v: %s: %v", order, s.ID(), err)
+			}
+			got[s.ID()] = bytesOf(t, red)
+			if want != nil && !bytes.Equal(got[s.ID()], want[s.ID()]) {
+				t.Errorf("order %v: %s is written otherwise:\n%s\n---\n%s", order, s.ID(), got[s.ID()], want[s.ID()])
+			}
+		}
+		want = got
+	}
+	// Only a judge's is known to be about another: in the other two a hash
+	// is content, and the README says what it can be.
+	for i, holds := range []bool{false, false, true, true} {
+		if file := want[all[i].ID()]; bytes.Contains(file, []byte(e1[len("sha256:"):])) != holds {
+			t.Errorf("%s holds the original hash: %v, want %v", all[i].ID(), !holds, holds)
+		}
+	}
+}
+
+// growing is a store that grows while a pass reads it.
+type growing struct {
+	*agentsession.MemoryStore
+	once func()
+}
+
+func (g *growing) Import(ctx context.Context, r io.Reader, asRecord bool) (*agentsession.Session, error) {
+	s, err := g.MemoryStore.Import(ctx, r, asRecord)
+	if f := g.once; f != nil {
+		g.once = nil
+		f()
+	}
+	return s, err
+}
+
+// TestGrowsWhileRead: once the first redaction of a pass is written, the
+// judged session gains an entry and its judge's quotes it: no pass writes the
+// original hash or fails, and the store ends as a fresh one's.
+func TestGrowsWhileRead(t *testing.T) {
+	ctx, p := context.Background(), agentredact.Profile{Name: "grow@1"}
+	markers, tick = map[string]bool{}, 0
+	o := agentsession.New(agentsession.Header{ID: "native-o-3001", CreatedAt: t0})
+	e1 := app(t, o, agentsession.NewItemEntry(openresponses.UserText("o one")))
+	j := quoting(t, "native-j-3002", o.ID(), "", e1)
+	st := &growing{MemoryStore: agentsession.NewMemoryStore()}
+	for _, s := range []*agentsession.Session{o, j} {
+		if _, err := st.Import(ctx, bytes.NewReader(bytesOf(t, s)), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := []string{e1}
+	st.once = func() {
+		for i, id := range []string{o.ID(), j.ID()} {
+			e := agentsession.NewItemEntry(openresponses.UserText("written while the pass runs, after " + gone[i]))
+			e.Timestamp = t0.Add(time.Duration(500+i) * time.Second)
+			added, err := st.MemoryStore.Append(ctx, id, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gone = append(gone, added)
+		}
+	}
+	pass := func(st agentsession.Store) {
+		t.Helper()
+		if _, err := agentredact.RedactStore(ctx, st, p, trialKey, agentredact.StoreOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := func(st agentsession.Reader, id string) []byte {
+		t.Helper()
+		s, err := st.Read(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytesOf(t, s)
+	}
+	reds := []string{agentredact.RedactedID(trialKey, o.ID(), p.Name), agentredact.RedactedID(trialKey, j.ID(), p.Name)}
+	for i := range 3 {
+		pass(st)
+		for _, id := range reds {
+			for _, h := range gone {
+				if bytes.Contains(file(st, id), []byte(h[len("sha256:"):])) {
+					t.Errorf("pass %d: %s holds an original hash", i+1, id)
+				}
+			}
+		}
+	}
+	fresh := agentsession.NewMemoryStore()
+	for _, id := range []string{o.ID(), j.ID()} {
+		if _, err := fresh.Import(ctx, bytes.NewReader(file(st, id)), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pass(fresh)
+	for _, id := range reds {
+		if !bytes.Equal(file(st, id), file(fresh, id)) {
+			t.Errorf("%s is not what a fresh pass writes", id)
+		}
 	}
 }
 

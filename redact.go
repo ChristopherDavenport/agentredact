@@ -76,15 +76,6 @@ type options struct {
 	resolve   func(id string) (*agentsession.Session, error)
 	mediaType func(hash string) string
 	blobs     func(hash string) ([]byte, string, error)
-	// known, given and names are what a pass over a store knows of its
-	// sessions: whether a hash is an entry's of one, whether it holds one,
-	// and whether one names its parent's entries by those standing for them.
-	known, given, names func(string) bool
-}
-
-// withPass gives [Redact] what a pass knows.
-func withPass(known, given, names func(string) bool) Option {
-	return func(o *options) { o.known, o.given, o.names = known, given, names }
 }
 
 // WithMediaTypes tells [Redact] the media type of a sidecar blob the
@@ -298,8 +289,9 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // of the format, and is not kept either: the hash of an entry of this session
 // anywhere in text is that of the entry standing for it; the session beside an
 // entry or a call, such as the origin an agent claimed for its words, and the
-// one a trigger names, are named by their redaction; and every other hash that
-// is a string of data the format does not define, or in such a claim, is
+// one a trigger names, are named by their redaction; and every other hash in
+// data the format does not define, in such a claim, and in any text of a
+// session with a parent that no call started, as a judge's, is
 // "[REDACTED hash#<n>]". What such data holds encoded is redacted decoded.
 //
 // An original that is a fork, one with a base, is redacted without a
@@ -405,7 +397,6 @@ func redactSession(p Profile, key Key, original, existing *agentsession.Session,
 	}
 	r.mediaType = o.mediaType
 	r.readBlob = o.blobs
-	r.known, r.given, r.quotes = o.known, o.given, o.names
 	if o.origin != nil {
 		if err := r.forkFrom(o.origin); err != nil {
 			return nil, err
@@ -454,9 +445,6 @@ func redactSession(p Profile, key Key, original, existing *agentsession.Session,
 	if err := r.checkRecords(); err != nil {
 		return nil, err
 	}
-	if len(r.foreign) > 0 && r.aboutAnother() {
-		r.res.Findings = append(r.res.Findings, r.foreign...)
-	}
 	if len(r.res.Blobs) == 0 {
 		r.res.Blobs = nil
 	}
@@ -495,8 +483,6 @@ func newRedaction(p Profile, key Key, original *agentsession.Session, along Alon
 		placed:   map[string]*placed{},
 		along:    along,
 		decided:  map[string]blobDecision{},
-		about:    map[string]bool{},
-		unknown:  map[string]bool{},
 	}
 	r.redID = names.ID()
 	r.images = slices.ContainsFunc(p.Entries, func(e EntryRedactor) bool { _, ok := e.(images); return ok })

@@ -18,21 +18,23 @@ import (
 // confirm a guess at what was redacted (RFC 0001, What a kept hash reveals).
 // So, in every profile:
 //
-//   - the hash of an entry, wherever it stands in any string, is that of the
-//     entry standing for it: see entryHash;
+//   - the hash of an entry of this session, a fork's prefix included, is that
+//     of the entry standing for it, wherever it stands in any string;
 //   - the session beside an entry or a call in any object, and the one a
 //     trigger names, are named by their redaction, as every reference is;
 //   - the hash of an entry left out, of another session's beside its session,
-//     and any that is a whole string of data the format does not define,
-//     whoever wrote it, are "[REDACTED hash#<n>]". Another in an item, or
-//     inside a longer text, can be content, and is kept; in a session that is
-//     about one the redaction was not given it is reported, as it may be of
-//     an entry there ([FindingForeignHash]);
+//     and any in data the format does not define, whoever wrote it, are
+//     "[REDACTED hash#<n>]". Another can be content, as a digest a tool
+//     printed, and is kept; but in a session that may be about another one,
+//     as a judge's, which quotes the entries it judged, every one is such a
+//     placeholder: see entryHash;
 //   - what data the format does not define holds encoded is redacted decoded:
 //     see decoded.
 //
 // A session is taken for the one entry that names it, since another party may
-// have claimed it, and one named "a" would else be replaced throughout.
+// have claimed it, and one named "a" would else be replaced throughout. What
+// is written depends on this session alone: no other's entries are looked up,
+// so it is the same whichever sessions a store holds, and when.
 
 // hashShape matches a hash as this format's writers write one, and hexRun
 // where one may stand in a text.
@@ -55,7 +57,6 @@ func (r *redaction) claimed(s string, ph *Placeholders) string {
 		bare := s[from:to]
 		now, known := r.entryHash(bare)
 		if !known {
-			r.unknown[bare] = true
 			continue
 		}
 		if now == "" {
@@ -71,41 +72,26 @@ func (r *redaction) claimed(s string, ph *Placeholders) string {
 	return b.String() + s[last:]
 }
 
-// entryHash returns the hash to write for one, bare of its sha256: prefix,
-// "" for a placeholder, and whether anything is known of it. An entry of this
-// session is named by the one standing for it, and so is one of the session
-// its header names as its parent, a judge's of what it judged, when that was
-// redacted before it: which it is for a session no call of the parent
-// started, since a parent's entries hash over the work of one it did. An
-// entry of any other session is a placeholder: which entry stands for it is
-// not known in every pass, and what is written never depends on the pass.
+// entryHash returns the hash to write for one, bare of its sha256: prefix, ""
+// for a placeholder, and whether it is to be replaced at all. The header does
+// not say that a session is a judge's, or about another in some other way: all
+// a judge's has is a parent_session, and no spawned_by. So every session of
+// that form is taken for one, a fork and a continued session among them.
 func (r *redaction) entryHash(bare string) (string, bool) {
-	id := "sha256:" + bare
-	if pl := r.placed[id]; pl != nil {
-		if pl.fate != kept {
-			return "", true
-		}
+	if pl := r.placed["sha256:"+bare]; pl != nil && pl.fate == kept {
 		return strings.TrimPrefix(pl.last, "sha256:"), true
+	} else if pl != nil {
+		return "", true
 	}
-	if h := r.original.Header(); h.SpawnedBy == "" && (r.quotes == nil || r.quotes(r.origID)) {
-		if to, held := r.along.Entries[h.ParentSession][id]; held {
-			return strings.TrimPrefix(to, "sha256:"), true
-		}
-	}
-	return "", r.hashes[bare] || r.known != nil && r.known(bare)
+	h := r.original.Header()
+	return "", r.hashes[bare] || h.ParentSession != "" && h.SpawnedBy == ""
 }
 
-// aboutAnother reports whether the session is about one the redaction was not
-// given: its header's parent, or one a record of it claims.
-func (r *redaction) aboutAnother() bool {
-	r.about[r.original.Header().ParentSession] = true
-	for id := range r.about {
-		if id == "" || id == r.origID || r.alongside(id) || r.fork && id == r.original.Header().ParentSession || r.given != nil && r.given(id) {
-			continue
-		}
-		return true
+// hashesIn adds every hash s holds to those to replace in the entry.
+func (r *redaction) hashesIn(s string) {
+	for _, h := range hexRun.FindAllString(s, -1) {
+		r.hashes[h] = true
 	}
-	return false
 }
 
 // claimEntry collects in r.claims what the entry e claims, for the rewrite of
@@ -139,21 +125,17 @@ func (r *redaction) claim(members map[string]json.RawMessage, data func(member s
 	session := func(v any) {
 		if id, _ := v.(string); id != "" {
 			r.claims[id], _ = r.session(id) // always mapped
-			r.about[id] = true
 		}
-	}
-	hash := func(s string) bool {
-		if !hashShape.MatchString(s) {
-			return false
-		}
-		r.hashes[strings.TrimPrefix(s, "sha256:")] = true
-		return true
 	}
 	var walk func(v any, data bool)
 	walk = func(v any, data bool) {
 		switch x := v.(type) {
 		case string:
-			if _, claim := r.claims[x]; !data || claim || hash(x) || len(r.p.Strings)+len(r.p.Identity) == 0 {
+			if !data {
+				return
+			}
+			r.hashesIn(x)
+			if _, claim := r.claims[x]; claim || hashShape.MatchString(x) || len(r.p.Strings)+len(r.p.Identity) == 0 {
 				return
 			}
 			if now, changed, _ := r.decoded(x, 3); changed {
@@ -167,7 +149,7 @@ func (r *redaction) claim(members map[string]json.RawMessage, data func(member s
 			entry, named := x["entry"].(string)
 			if _, called := x["call"].(string); named || called {
 				session(x["session"])
-				hash(entry)
+				r.hashesIn(entry)
 			}
 			for _, k := range sortedMembers(x) {
 				walk(k, data)

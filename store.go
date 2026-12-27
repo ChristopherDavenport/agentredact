@@ -5,12 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"regexp"
-	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/ChristopherDavenport/agentsession"
@@ -305,21 +302,11 @@ func (r SessionReport) CarriesBlob(hash string) bool {
 // fails stops the pass; a context that ends stops it too, and the error
 // returned then joins the context's error to the sessions'.
 //
-// The hash of an entry of another session, quoted in a text, is no entry's in
-// the redaction: one of the session's parent, which it judged or was forked or
-// went on from, is named by the entry standing for it, that session being
-// redacted first; and one of any other session the store holds is a
-// placeholder. So a session that quotes one the store does not hold, and only
-// gets later, is refused then ([ErrResumeDiverged]): delete its redaction, and
-// it is written afresh.
-//
 // It holds in memory at once: the original being redacted and its
 // redaction; for each origin with a fork still to be redacted, its
 // snapshot and its redaction; and for each session a parents element of
 // a session still to be redacted names, its redaction's counterparts,
-// an entry ID to an entry ID; and some fifty bytes for every entry of every
-// original, to know a hash a text quotes. Planning holds one session at a
-// time.
+// an entry ID to an entry ID. Planning holds one session at a time.
 //
 // Every session is named under key ([Key]), which RedactStore refuses
 // when it holds none: use one key for every run over st, or every
@@ -351,8 +338,6 @@ func RedactStore(ctx context.Context, st agentsession.Store, p Profile, key Key,
 		forks:   map[string]int{},
 		users:   map[string]int{},
 		along:   Alongside{Entries: map[string]map[string]string{}},
-		entries: map[uint64]string{},
-		indexed: map[string]bool{},
 	}
 	for _, k := range opts.AcceptFindings {
 		ps.accept[k] = true
@@ -411,97 +396,6 @@ type pass struct {
 	// counterparts.
 	users map[string]int
 	along Alongside
-	// entries maps every entry of the originals indexed, by the first eight
-	// bytes of its hash, to the session that wrote it, for a text that quotes
-	// one: some fifty bytes an entry.
-	entries map[uint64]string
-	indexed map[string]bool
-}
-
-// index adds the entries of the original s.
-func (ps *pass) index(s *agentsession.Session) {
-	if ps.indexed[s.ID()] {
-		return
-	}
-	ps.indexed[s.ID()] = true
-	for _, e := range s.Entries() {
-		k := entryKey(strings.TrimPrefix(e.Base().ID, "sha256:"))
-		if _, held := ps.entries[k]; !held || !s.Prefix(e.Base().ID) {
-			ps.entries[k] = s.ID()
-		}
-	}
-}
-
-// entryKey is the first eight bytes of a hash, bare of its prefix.
-func entryKey(bare string) uint64 {
-	k, _ := strconv.ParseUint(bare[:16], 16, 64) // a hash by its shape
-	return k
-}
-
-// known says whether a hash is of an entry of an original the store holds.
-// The plan has read them all, unless [StoreOptions.Select] chose some: the
-// others are then read here, once, when a text first holds a hash nobody
-// chosen knows, so that what is written does not depend on the choice.
-func (ps *pass) known(ctx context.Context) func(bare string) bool {
-	return func(bare string) bool {
-		if len(ps.indexed) < len(ps.heads) {
-			for id := range ps.heads {
-				if s, err := ps.read(ctx, id); err == nil && !ps.indexed[id] {
-					ps.index(s)
-				}
-				ps.indexed[id] = true
-			}
-		}
-		return ps.entries[entryKey(bare)] != ""
-	}
-}
-
-// quoted returns the sessions whose entries s quotes in its text and must
-// name by those standing for them (see entryHash): its parent's, when no call
-// of the parent started it, and, for a fork, its origin's in the same way,
-// whose redaction it replays.
-func (ps *pass) quoted(ctx context.Context, s *agentsession.Session) []string {
-	var out []string
-	var quotes map[uint64]bool
-	for h, ok := s.Header(), true; ok && h.ParentSession != ""; h, ok = ps.heads[h.ParentSession] {
-		if _, held := ps.heads[h.ParentSession]; held && h.SpawnedBy == "" {
-			if quotes == nil {
-				quotes = quotedIn(s)
-			}
-			if len(quotes) > 0 && !ps.indexed[h.ParentSession] {
-				if parent, err := ps.read(ctx, h.ParentSession); err == nil {
-					ps.index(parent)
-				}
-			}
-			for k := range quotes {
-				if ps.entries[k] == h.ParentSession {
-					out = append(out, h.ParentSession)
-					break
-				}
-			}
-		}
-		if h.Base == "" {
-			break
-		}
-	}
-	return out
-}
-
-// quotedIn are the hashes s holds anywhere, but for its own entries'.
-func quotedIn(s *agentsession.Session) map[uint64]bool {
-	out := map[uint64]bool{}
-	for _, e := range s.Entries() {
-		data, err := agentsession.MarshalEntry(e)
-		if err != nil {
-			continue // redacting it fails
-		}
-		for _, h := range hexRun.FindAllString(string(data), -1) {
-			if _, own := s.Entry("sha256:" + h); len(h) == 64 && !own {
-				out[entryKey(h)] = true
-			}
-		}
-	}
-	return out
 }
 
 // deps are the originals the store holds that one session hashes over.
@@ -510,19 +404,13 @@ type deps struct {
 	origin string
 	// parents are the sessions its parents elements name.
 	parents []string
-	// quoted are those whose entries its text quotes and that are redacted
-	// before it for that; one that itself depends on this session is not,
-	// and its entries are then placeholders.
-	quoted []string
-	cut    bool
 }
 
 func (d deps) all() []string {
-	all := slices.Concat(d.parents, d.quoted)
 	if d.origin == "" {
-		return all
+		return d.parents
 	}
-	return append([]string{d.origin}, all...)
+	return append([]string{d.origin}, d.parents...)
 }
 
 // errs are the errors of the sessions reported, each naming its session.
@@ -581,28 +469,9 @@ func (ps *pass) plan(ctx context.Context, sel func(agentsession.Header) bool) ([
 			ps.fail(id, fmt.Errorf("agentredact: reading the original: %w", err))
 			continue
 		}
-		ps.index(s)
-		d := ps.dependencies(ctx, s)
+		d := ps.dependencies(s)
 		ps.deps[id] = d
 		queue = append(queue, d.all()...)
-	}
-	ids := slices.Sorted(maps.Keys(work))
-	for _, id := range ids {
-		d := ps.deps[id]
-		n := len(d.quoted)
-		d.quoted = slices.DeleteFunc(d.quoted, func(q string) bool {
-			// q is id's parent, or that of an origin of id.
-			for x := id; ; x = ps.heads[x].ParentSession {
-				if ps.reaches(q, x, map[string]bool{}) {
-					return true
-				}
-				if ps.heads[x].ParentSession == q {
-					return false
-				}
-			}
-		})
-		d.cut = len(d.quoted) < n
-		ps.deps[id] = d
 	}
 	// Kahn's algorithm, taking the ready sessions by ID so the order is
 	// the same on every run.
@@ -648,25 +517,11 @@ func (ps *pass) plan(ctx context.Context, sel func(agentsession.Header) bool) ([
 		if d.origin != "" {
 			ps.forks[d.origin]++
 		}
-		for _, t := range slices.Concat(d.parents, d.quoted) {
+		for _, t := range d.parents {
 			ps.users[t]++
 		}
 	}
 	return order, nil
-}
-
-// reaches says whether the session from depends on to, by what its entries
-// hash over.
-func (ps *pass) reaches(from, to string, seen map[string]bool) bool {
-	if from == to {
-		return true
-	}
-	if seen[from] {
-		return false
-	}
-	seen[from] = true
-	d := ps.deps[from]
-	return d.origin != "" && ps.reaches(d.origin, to, seen) || slices.ContainsFunc(d.parents, func(p string) bool { return ps.reaches(p, to, seen) })
 }
 
 // fail reports the original id as not redacted, for err.
@@ -704,8 +559,8 @@ func (ps *pass) resolve(ctx context.Context) func(id string) (*agentsession.Sess
 
 // dependencies are the originals the store holds that s's entries hash
 // over: its origin, when it is a fork, and every session a parents
-// element names, other than s, or whose entries its text quotes.
-func (ps *pass) dependencies(ctx context.Context, s *agentsession.Session) deps {
+// element names, other than s.
+func (ps *pass) dependencies(s *agentsession.Session) deps {
 	own := s.ID()
 	var d deps
 	held := func(id string) bool {
@@ -725,7 +580,6 @@ func (ps *pass) dependencies(ctx context.Context, s *agentsession.Session) deps 
 		}
 	}
 	sort.Strings(d.parents)
-	d.quoted = ps.quoted(ctx, s)
 	return d
 }
 
@@ -739,7 +593,7 @@ func (ps *pass) finish(id string) {
 			ps.dropOrigin(d.origin)
 		}
 	}
-	for _, t := range slices.Concat(d.parents, d.quoted) {
+	for _, t := range d.parents {
 		if ps.users[t]--; ps.users[t] <= 0 {
 			delete(ps.along.Entries, t)
 		}
@@ -820,24 +674,14 @@ func (ps *pass) one(ctx context.Context, id string) SessionReport {
 			}
 		}
 	}
-	// It may quote its parent since the plan read it: the next run has the
-	// parent first.
-	for _, t := range ps.quoted(ctx, orig) {
-		if _, ok := ps.along.Entries[t]; !ok && !ps.deps[id].cut {
-			rp.WaitingOn = t
-			return rp
-		}
-	}
-	given := func(id string) bool { _, ok := ps.heads[id]; return ok && !ps.failed[id] }
-	names := func(id string) bool { return slices.Contains(ps.deps[id].quoted, ps.heads[id].ParentSession) }
-	opts := []Option{withPass(ps.known(ctx), given, names), WithAlongside(ps.along), WithResolve(ps.resolve(ctx)), WithMediaTypes(ps.mediaTypes(ctx, id)), WithBlobs(ps.blobs(ctx, id))}
+	opts := []Option{WithAlongside(ps.along), WithResolve(ps.resolve(ctx)), WithMediaTypes(ps.mediaTypes(ctx, id)), WithBlobs(ps.blobs(ctx, id))}
 	if origin != nil {
 		opts = append(opts, WithOrigin(origin))
 	}
 	res, err := Redact(ps.p, ps.key, orig, existing, opts...)
 	if err != nil && existing == nil && origin != nil && errors.Is(err, ErrBaseLeftOut) {
 		origin = nil
-		res, err = Redact(ps.p, ps.key, orig, nil, opts[:5]...)
+		res, err = Redact(ps.p, ps.key, orig, nil, opts[:4]...)
 	}
 	if err != nil {
 		rp.Err = err

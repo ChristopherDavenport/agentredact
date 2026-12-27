@@ -601,78 +601,51 @@ func TestNamesKeptAreReported(t *testing.T) {
 	}
 }
 
-// TestQuotedHashes: no original hash of any entry in a store is in a text of
-// its redactions, whichever session quotes it, and what is written is the
-// same on every run and whatever sessions were chosen: a judge's, and a fork
-// of it, name the judged session's entry by its redaction; a session that
-// quotes one it is not a judge or fork of, a child of a call among them, and
-// one whose parent's entries hash over its own, have a placeholder.
+// TestQuotedHashes: every hash in a text of a session that may be about
+// another, one with a parent that no call started, is a placeholder, known or
+// not, but its own entries', a fork's prefix among them; in any other session
+// one is content, and kept, but for its own entries' and in data.
 func TestQuotedHashes(t *testing.T) {
-	c := &clock{}
-	st := agentsession.NewMemoryStore()
-	under := func(id, parent string, spawned bool) *agentsession.Session {
-		h := agentsession.Header{ID: id, CreatedAt: t0, ParentSession: parent}
-		if spawned {
-			h.SpawnedBy = "call-1"
-		}
-		return agentsession.New(h)
-	}
-	judged := newOriginal("orig-judged")
-	entry := appendAt(t, judged, c, user("what is judged"))
-	judge := under("orig-judge", judged.ID(), false)
-	base := appendAt(t, judge, c, user("about "+entry+`, as {\"entry\":\"`+entry+`\"} or `+entry[len("sha256:"):]))
-	fork := fork(t, judge, base, "orig-judge-fork")
-	appendAt(t, fork, c, user("again "+entry+" after "+base))
-	child := under("orig-child", judged.ID(), true)
-	work := appendAt(t, child, c, user("asked in "+entry))
-	back := under("orig-back", judged.ID(), false)
-	merged := appendAt(t, back, c, user("from "+entry))
-	took := user("took both")
-	took.Parents = []agentsession.EntryRef{{Session: back.ID(), Entry: merged}, {Session: child.ID(), Entry: work}}
-	appendAt(t, judged, c, took)
-	other := newOriginal("orig-other")
-	appendAt(t, other, c, user("pasted "+entry+" and "+base+", and a digest sha256:"+strings.Repeat("0", 64)))
-	all := []*agentsession.Session{judged, judge, fork, child, back, other}
-	load(t, st, all...)
-	p := storeProfile()
-	rep := redactStore(t, st, p, StoreOptions{})
-	checkClean(t, st, rep)
-	for _, r := range rep.Sessions {
-		file := string(fileOf(t, read(t, st, r.Redaction)))
-		for _, s := range all {
-			for i, e := range agentsession.FileOrder(s) {
-				if strings.Contains(file, e.Base().ID[len("sha256:"):]) {
-					t.Errorf("the redaction of %s holds the hash of entry %d of %s", r.Original, i+1, s.ID())
-				}
-			}
-		}
-		if hasFinding := slices.ContainsFunc(r.Findings, func(f Finding) bool { return f.Kind == FindingForeignHash }); hasFinding {
-			t.Errorf("%s: findings %+v, with every session given", r.Original, r.Findings)
-		}
-	}
-	red := func(id string) *agentsession.Session { return read(t, st, redID(id)) }
-	mine := agentsession.FileOrder(red(judged.ID()))[0].Base().ID
-	for id, want := range map[string]string{
-		judge.ID(): "about " + mine + `, as {\\\"entry\\\":\\\"` + mine + `\\\"} or ` + mine[len("sha256:"):],
-		fork.ID():  "again [REDACTED hash#1] after " + agentsession.FileOrder(red(judge.ID()))[0].Base().ID,
-		child.ID(): "asked in [REDACTED hash#1]", back.ID(): "from [REDACTED hash#1]",
-		other.ID(): "pasted [REDACTED hash#1] and [REDACTED hash#2], and a digest sha256:0000",
+	digest := agentsession.HashText("anything")
+	for _, tt := range []struct {
+		name   string
+		header agentsession.Header
+		kept   bool
+	}{
+		{"alone", agentsession.Header{}, true},
+		{"started by a call", agentsession.Header{ParentSession: "orig-parent", SpawnedBy: "call-1"}, true},
+		{"a judge's", agentsession.Header{ParentSession: "orig-parent"}, false},
 	} {
-		if file := string(fileOf(t, red(id))); !strings.Contains(file, want) {
-			t.Errorf("%s lacks %s:\n%s", id, want, file)
-		}
-	}
-	for _, r := range redactStore(t, st, p, StoreOptions{}).Sessions {
-		if !r.UpToDate {
-			t.Errorf("a second run of %s: %+v", r.Original, r)
-		}
-	}
-	for _, s := range all {
-		chosen := agentsession.NewMemoryStore()
-		load(t, chosen, all...)
-		redactStore(t, chosen, p, StoreOptions{Select: func(h agentsession.Header) bool { return h.ID == s.ID() }})
-		if a, b := fileOf(t, read(t, chosen, redID(s.ID()))), fileOf(t, red(s.ID())); !bytes.Equal(a, b) {
-			t.Errorf("%s chosen alone is written otherwise:\n%s\n---\n%s", s.ID(), a, b)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			c := &clock{}
+			tt.header.ID, tt.header.CreatedAt = "orig-quotes", t0
+			s := agentsession.New(tt.header)
+			own := appendAt(t, s, c, user("first"))
+			appendAt(t, s, c, user(`about {\"entry\":\"`+digest+`\"}, `+own+" and\\n"+own[len("sha256:"):]))
+			appendAt(t, s, c, &agentsession.CustomEntry{NS: "fake", Data: json.RawMessage(`{"said":"of ` + digest + `"}`)})
+			res := redact(t, storeProfile(), s, nil)
+			mine := agentsession.FileOrder(res.Session)[0].Base().ID
+			text := agentsession.FileOrder(res.Session)[1].(*agentsession.ItemEntry).Item.(*openresponses.Message).Text()
+			want := "[REDACTED hash#1]"
+			if tt.kept {
+				want = digest
+			}
+			if want = `about {\"entry\":\"` + want + `\"}, ` + mine + " and\\n" + mine[len("sha256:"):]; text != want {
+				t.Errorf("text %q, want %q", text, want)
+			}
+			if data := agentsession.FileOrder(res.Session)[2].(*agentsession.CustomEntry).Data; string(data) != `{"said":"of [REDACTED hash#1]"}` {
+				t.Errorf("data %s", data)
+			}
+			f := redactFork(t, storeProfile(), fork(t, s, s.Leaf(), "orig-quotes-fork"), nil, &Origin{Original: s, Redaction: res.Session})
+			if len(f.Entries) != 0 {
+				t.Errorf("a fork with nothing of its own wrote %d entries", len(f.Entries))
+			}
+			fk := fork(t, s, s.Leaf(), "orig-quotes-fork")
+			appendAt(t, fk, c, user("of "+own+" and "+digest))
+			f = redactFork(t, storeProfile(), fk, nil, &Origin{Original: s, Redaction: res.Session})
+			if file := string(fileOf(t, f.Session)); !strings.Contains(file, "of "+mine+" and [REDACTED hash#1]") {
+				t.Errorf("the fork's text:\n%s", file)
+			}
+		})
 	}
 }

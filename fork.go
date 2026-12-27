@@ -159,7 +159,6 @@ func originState(fork *redaction, o *Origin, base string) (map[string]*placed, o
 	// The origin's blobs are read as the fork's redaction reads them, so
 	// the replay builds the bytes the origin's redaction wrote.
 	r.mediaType, r.readBlob = fork.mediaType, fork.readBlob
-	r.known, r.given, r.quotes = fork.known, fork.given, fork.quotes
 	if o.Origin != nil {
 		if err := r.forkFrom(o.Origin); err != nil {
 			return nil, originRead{}, err

@@ -71,6 +71,37 @@ func TestCommand(t *testing.T) {
 	if err := do("export", "-store", store, "-key", key, "-home", "/home/example", "-judges", "scan,review", "-manifest", manifest, "-out", filepath.Join(dir, "dataset2")); err == nil {
 		t.Error("exported a session no review cleared")
 	}
+	// A redaction the pass cannot resume stops no other: here one a changed
+	// rule set left behind. The rest is scanned and published, and the error,
+	// returned at the end, says what to do.
+	const second = "orig-diverged"
+	if st, err = jsonl.Open(store); err != nil {
+		t.Fatal(err)
+	}
+	d := agentsession.New(agentsession.Header{ID: second, CreatedAt: s.Header().CreatedAt})
+	e = agentsession.NewItemEntry(openresponses.UserText("in /home/other/x"))
+	e.Timestamp = s.Header().CreatedAt.Add(time.Second)
+	if _, err := d.Append(e); err != nil {
+		t.Fatal(err)
+	}
+	buf.Reset()
+	if err := agentsession.Write(&buf, d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Import(ctx, &buf, true); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if err := do("redact", "-store", store, "-key", key, "-home", "/home/other"); err == nil {
+		t.Error("redacted under changed rules of one profile")
+	}
+	remedy := "delete that redacted session"
+	if err := do("scan", "-store", store, "-key", key, "-home", "/home/example", "-trufflehog", stub); err == nil || !strings.Contains(err.Error(), remedy) || strings.Count(out.String(), "pass=true") != 1 {
+		t.Errorf("scan beside a diverged session: %v\n%s", err, out.String())
+	}
+	if err := do("publish", "-store", store, "-key", key, "-home", "/home/example", "-to", target); err == nil || strings.Count(out.String(), "published ") != 1 || !strings.Contains(out.String(), remedy) {
+		t.Errorf("publish beside a diverged session: %v\n%s", err, out.String())
+	}
 	m, err := os.ReadFile(manifest)
 	if err != nil || bytes.Contains(m, []byte("orig-command")) {
 		t.Errorf("the manifest: %v\n%s", err, m)

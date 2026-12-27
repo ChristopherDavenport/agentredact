@@ -202,5 +202,5 @@ var (
 	// entry, or a session redactor that reads the whole session, such as
 	// [KeepLeafPath] after the leaf moved to another branch, gives it;
 	// redact afresh.
-	ErrResumeDiverged = errors.New("agentredact: the existing redaction is not what a fresh one would write")
+	ErrResumeDiverged = errors.New("agentredact: the existing redaction is not what a fresh one would write; delete that redacted session and redact again, or give a changed profile a new version")
 )
