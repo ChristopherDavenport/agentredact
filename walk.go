@@ -68,6 +68,9 @@ type redaction struct {
 	// probe is f writing nothing down, for asking whether a name would
 	// change.
 	probe func(string) string
+	// claims are what the entry being rewritten names by a word that is no
+	// reference of the format, and what is written for each: claimsIn.
+	claims map[string]string
 	// images says the profile replaces images ([Images]); mediaType
 	// gives a sidecar blob's media type, when the caller can.
 	images    bool
@@ -334,7 +337,8 @@ func (r *redaction) isKept(id string) bool {
 // forced returns the fate an entry takes from the group it belongs to,
 // when the group's head was left out: a call's records with the call, a
 // run's end with its start, a cancel notice with the link it names, the
-// items drained from a queued input with it, and a response with the
+// items drained from a queued input with it, a presentation with any item
+// it was sent in place of, and a response with the
 // items it envelopes, when every one of them was left out. A label or
 // an outcome whose target was left out with no placeholder in its place
 // is left out too. It returns 0 for an entry whose fate is its own to
@@ -358,6 +362,15 @@ func (r *redaction) forced(e agentsession.Entry) fate {
 		return r.leftFate(r.callOf(e, v.CallID, v.Target))
 	case *agentsession.DecisionEntry:
 		return r.leftFate(r.callOf(e, v.CallID, v.Target))
+	case *agentsession.ResultEntry:
+		return r.leftFate(r.callOf(e, v.CallID, v.Target))
+	case *agentsession.PresentationEntry:
+		// Its items were made from every entry it names.
+		for _, id := range v.Of {
+			if f := r.leftFate(id); f != 0 {
+				return f
+			}
+		}
 	case *agentsession.LinkEntry:
 		if v.Rel != agentsession.RelSubsession && v.Rel != agentsession.RelPeer {
 			return 0
@@ -432,7 +445,7 @@ func (r *redaction) mayLeaveOut(e agentsession.Entry) error {
 }
 
 // splits refuses to leave out a member of a group while kept says its
-// head is kept: an output, dispatch, decision or link of a call, an item
+// head is kept: an output, result, dispatch, decision or link of a call, an item
 // drained from a queued input, a run end, or a response with an item it
 // envelopes.
 func (r *redaction) splits(e agentsession.Entry, kept func(id string) bool) error {
@@ -451,6 +464,10 @@ func (r *redaction) splits(e agentsession.Entry, kept func(id string) bool) erro
 	case *agentsession.DecisionEntry:
 		if kept(r.callOf(e, v.CallID, v.Target)) {
 			return fmt.Errorf("%w: a decision on a call that is kept", ErrSplitsCall)
+		}
+	case *agentsession.ResultEntry:
+		if kept(r.callOf(e, v.CallID, v.Target)) {
+			return fmt.Errorf("%w: the result of a call that is kept", ErrSplitsCall)
 		}
 	case *agentsession.LinkEntry:
 		if v.Rel != agentsession.RelSubsession && v.Rel != agentsession.RelPeer {
@@ -776,16 +793,28 @@ func (r *redaction) build(pos int, e agentsession.Entry, m Made, parent string) 
 	if err := inspect(n, pos, findings, r.images, r.allIdents); err != nil {
 		return nil, err
 	}
-	*findings = append(*findings, memberNames(n, pos, r.probe)...)
+	names, err := memberNames(n, pos, r.probe)
+	if err != nil {
+		return nil, err
+	}
+	*findings = append(*findings, names...)
 	add := func(kind FindingKind, at, message string) {
 		*findings = append(*findings, Finding{Kind: kind, Position: pos, At: at, Redactor: "redact", Message: message})
 	}
-	override, err := r.fixRefs(e, n, parent, add)
+	firstKept, err := r.fixRefs(e, n, parent, add)
 	if err != nil {
 		return nil, err
 	}
 	n.Base().Parent = "" // set below; the parent is the stand-in already found
-	rr, err := agentsession.RemapRefs(n, r.remap(override))
+	if n, err = r.omits(e, n); err != nil {
+		return nil, err
+	}
+	rr, err := agentsession.RemapRefs(n, r.remap(func(id string) (string, bool) {
+		if id == firstKept.from {
+			return firstKept.to, true
+		}
+		return r.from(e, id), r.placed[id] != nil
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -844,6 +873,10 @@ func (r *redaction) put(n, e agentsession.Entry, pos int, replay bool) (string, 
 			}
 		case *agentsession.RunEntry:
 			r.carryRun(v, e)
+		case *agentsession.CompactionEntry:
+			if err := r.summaryHash(v, e); err != nil {
+				return "", err
+			}
 		}
 	}
 	r.lastTS = n.Base().Timestamp
@@ -872,15 +905,37 @@ func (r *redaction) put(n, e agentsession.Entry, pos int, replay bool) (string, 
 	return res.ID, nil
 }
 
+// summaryHash gives n, a compaction made from the original's e, the hash of
+// the request of its summary as the redacted session rebuilds it, when the
+// original's verified, and none otherwise: a redaction never certifies a
+// request the original could not.
+func (r *redaction) summaryHash(n *agentsession.CompactionEntry, e agentsession.Entry) error {
+	if n.Request == nil {
+		return nil
+	}
+	n.Request.RequestHash = ""
+	if o, ok := e.(*agentsession.CompactionEntry); !ok || o.Request == nil || o.Request.RequestHash == "" || r.original.Verify(o.ID) != nil {
+		return nil
+	}
+	hash, err := r.red.SummaryHashFor(n.Parent, n)
+	if err != nil {
+		return err
+	}
+	n.Request.RequestHash = hash
+	return nil
+}
+
 func redactedOf(e agentsession.Entry) []agentsession.Span {
 	spans, _ := agentsession.RedactedOf(e)
 	return spans
 }
 
 // remap re-points the references of an entry being written: a reference
-// into this file to the entry standing in its place, override first.
-func (r *redaction) remap(override map[string]string) agentsession.Remap {
+// into this file to the entry standing in its place, and one that bounds a
+// range from below through bound.
+func (r *redaction) remap(bound func(entry string) (string, bool)) agentsession.Remap {
 	return agentsession.Remap{
+		Bound: bound,
 		Entry: func(session, entry string) (string, bool) {
 			if session != "" && session != r.origID {
 				// Another session's: the entry standing for it in that
@@ -895,9 +950,6 @@ func (r *redaction) remap(override map[string]string) agentsession.Remap {
 				// holds neither that session nor its redaction do, rather
 				// than kept as the original's entry.
 				return "", true
-			}
-			if id, ok := override[entry]; ok {
-				return id, true
 			}
 			return r.place(entry)
 		},
@@ -925,9 +977,9 @@ func (r *redaction) alongside(session string) bool {
 // entry or a call in a way [Redact]'s re-pointing does not cover: it
 // removes what names an entry left out where naming the entry in its
 // place would change the meaning, reports through add what restates
-// what was left out, and returns the references whose stand-in is not
-// the one in their place, by original ID.
-func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kind FindingKind, at, message string)) (map[string]string, error) {
+// what was left out, and returns what a compaction's first_kept is to name.
+func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kind FindingKind, at, message string)) (repointed, error) {
+	var firstKept repointed
 	b := n.Base()
 	if len(b.Parents) > 0 {
 		var keep []agentsession.EntryRef
@@ -937,7 +989,7 @@ func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kin
 				id, held := r.along.Entries[ref.Session][ref.Entry]
 				switch {
 				case !held:
-					return nil, fmt.Errorf("%w: a parents element names an entry %s's original does not hold", ErrUnmappedRef, ref.Session)
+					return firstKept, fmt.Errorf("%w: a parents element names an entry %s's original does not hold", ErrUnmappedRef, ref.Session)
 				case id == "":
 					// Left out there: removed, as one left out here is.
 					add(FindingRestates, "/parents", "an entry converging one another session's redaction left out: what it merged from there is in its own payload, kept")
@@ -965,11 +1017,15 @@ func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kin
 		}
 		b.Parents = keep
 	}
-	override := map[string]string{}
 	switch v := n.(type) {
 	case *agentsession.ItemEntry:
 		if v.QueuedFrom != "" && r.placed[v.QueuedFrom] != nil && !r.isKept(v.QueuedFrom) {
 			v.QueuedFrom = "" // optional; the entry it names was left out
+		}
+		if v.FromLink != "" && r.placed[v.FromLink] != nil && !r.isKept(v.FromLink) {
+			// Optional, and what stands in a link's place is no link.
+			v.FromLink = ""
+			add(FindingRestates, "/from_link", "an item holding the words of an agent whose link was left out: it keeps them, and loses the name of the link")
 		}
 		if r.copiesLeftTrigger(e, v.Source) {
 			add(FindingRestates, "/source", "an item's source copies the trigger of a queued input left out")
@@ -987,12 +1043,9 @@ func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kin
 			add(FindingRestates, "/summary", "a branch summary whose branch was left out: the summary restates it, kept")
 		}
 	case *agentsession.ConfigEntry:
-		if v.Omit != nil && r.keepItems(&v.Omit.Items) && v.Omit.Reasoning == "" && len(v.Omit.Items) == 0 {
-			v.Omit = nil // it only added items, all left out; an empty omit would clear the rule in force
-		}
 		for _, o := range v.InstructionsOmitted {
 			if o.Keep > 0 && o.ID == "" && o.Of != "" && r.placed[o.Of] != nil && !r.isKept(o.Of) {
-				return nil, fmt.Errorf("%w: an omitted instructions keep counts over a config entry left out", ErrNoPlace)
+				return firstKept, fmt.Errorf("%w: an omitted instructions keep counts over a config entry left out", ErrNoPlace)
 			}
 		}
 	case *agentsession.CompactionEntry:
@@ -1000,22 +1053,77 @@ func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kin
 		if oc == nil {
 			break
 		}
-		target, err := r.firstKept(oc)
-		if err != nil {
-			return nil, err
-		}
-		if target != "" {
-			override[oc.FirstKept] = target
-		}
-		if r.keepItems(&v.Config.Omit.Items) && v.Config.Omit.Reasoning == "" && len(v.Config.Omit.Items) == 0 {
-			v.Config.Omit = agentsession.Omit{}
+		if r.placed[oc.FirstKept] != nil {
+			target, err := r.firstKept(oc)
+			if err != nil {
+				return firstKept, err
+			}
+			firstKept = repointed{from: oc.FirstKept, to: target}
 		}
 		if r.leftBefore(oc) {
 			add(FindingRestates, "/summary", "a compaction whose summary covers entries left out before first_kept: it restates them, kept")
 		}
 		v.Pinned = r.pinned(oc, v.Pinned, add)
 	}
-	return override, nil
+	return firstKept, nil
+}
+
+// repointed is a reference and what it is to name, empty for none.
+type repointed struct{ from, to string }
+
+// omits carries what was left out through each omit n holds, a config
+// entry's, a compaction's checkpoint's and that of its summary's request,
+// and returns n so carried: an entry left out is in no request, so it
+// leaves the lists it is in, and naming what stands in its place would omit
+// another; an images whose before has nothing kept from it on, up to n,
+// leaves; and what is emptied goes, down to the omit, since an empty one
+// would clear the one in force. An entry this file does not hold is named by
+// no list either. n names no parent yet, and its parents are left alone.
+func (r *redaction) omits(e, n agentsession.Entry) (agentsession.Entry, error) {
+	var omits []*agentsession.Omit
+	switch v := n.(type) {
+	case *agentsession.ConfigEntry:
+		if v.Omit != nil {
+			omits = append(omits, v.Omit)
+		}
+	case *agentsession.CompactionEntry:
+		omits = append(omits, &v.Config.Omit)
+		if v.Request != nil {
+			omits = append(omits, &v.Request.Config.Omit)
+		}
+	}
+	omits = slices.DeleteFunc(omits, func(o *agentsession.Omit) bool { return o.IsZero() })
+	if len(omits) == 0 {
+		return n, nil
+	}
+	for _, o := range omits {
+		if i := o.Images; i != nil && r.placed[i.Before] != nil && r.from(e, i.Before) == "" {
+			o.Images = nil
+		}
+	}
+	if v, ok := n.(*agentsession.ConfigEntry); ok && v.Omit.IsZero() {
+		v.Omit = nil
+		return n, nil
+	}
+	parents := n.Base().Parents
+	n.Base().Parents = nil
+	rr, err := agentsession.RemapRefs(n, agentsession.Remap{
+		Entry: func(_, id string) (string, bool) {
+			if o, ok := r.original.Entry(id); ok && o.EntryType() == agentsession.TypeConfig {
+				return id, true // an omitted part's of, which is no list's
+			}
+			if !r.isKept(id) {
+				return "", true
+			}
+			return id, true
+		},
+		Bound: func(id string) (string, bool) { return id, true },
+	})
+	if err != nil {
+		return nil, err
+	}
+	rr.Entry.Base().Parents = parents
+	return rr.Entry, nil
 }
 
 // copiesLeftTrigger reports whether t, a trigger the kept entry e
@@ -1050,55 +1158,38 @@ func (r *redaction) leftBefore(oc *agentsession.CompactionEntry) bool {
 	return false
 }
 
-// keepItems removes from an omit list every ID that names no kept
-// entry, and reports whether it removed any. An item entry left out is
-// in no request, so there is nothing for the list to omit, and naming
-// the entry in its place instead would omit another.
-func (r *redaction) keepItems(items *[]string) bool {
-	var keep []string
-	for _, id := range *items {
-		if r.isKept(id) {
-			keep = append(keep, id)
-		}
+// from returns the first entry standing for one on the path to e from the
+// entry id on, e aside, "" for none: what a member that bounds a range from
+// below names when the entry it named was left out, since the entries above
+// it are out of the range.
+func (r *redaction) from(e agentsession.Entry, id string) string {
+	if pl := r.placed[id]; pl != nil && pl.first != "" {
+		return pl.first
 	}
-	if len(keep) == len(*items) {
-		return false
-	}
-	*items = keep
-	return true
-}
-
-// firstKept returns what the compaction oc's first_kept is to name when
-// that is not the entry written in its place: the first entry standing
-// for one on the compaction's path from first_kept on, so the kept
-// window holds what it held less what was left out; or, when every
-// entry from first_kept to the compaction was left out with nothing in
-// its place, the entry in first_kept's place, when it adds nothing to
-// the context. Otherwise it refuses with ErrFirstKept. "" means the
-// default re-pointing.
-func (r *redaction) firstKept(oc *agentsession.CompactionEntry) (string, error) {
-	fk := oc.FirstKept
-	pl := r.placed[fk]
-	if pl == nil {
-		return "", nil
-	}
-	if pl.fate == kept {
-		if pl.first != pl.last {
-			return pl.first, nil
-		}
-		return "", nil
-	}
-	path := r.original.Path(oc.ID)
-	i := slices.IndexFunc(path, func(e agentsession.Entry) bool { return e.Base().ID == fk })
+	path := r.original.Path(e.Base().ID)
+	i := slices.IndexFunc(path, func(p agentsession.Entry) bool { return p.Base().ID == id })
 	if i < 0 {
-		return "", nil
+		return ""
 	}
 	for _, p := range path[i : len(path)-1] {
-		if q := r.placed[p.Base().ID]; q != nil && q.first != "" {
-			return q.first, nil
+		if pl := r.placed[p.Base().ID]; pl != nil && pl.first != "" {
+			return pl.first
 		}
 	}
-	if a, ok := r.place(fk); ok {
+	return ""
+}
+
+// firstKept returns what the compaction oc's first_kept is to name: the
+// first entry standing for one on the compaction's path from first_kept
+// on, so the kept window holds what it held less what was left out; or,
+// when every entry from first_kept to the compaction was left out with
+// nothing in its place, the entry in first_kept's place, when it adds
+// nothing to the context. Otherwise it refuses with ErrFirstKept.
+func (r *redaction) firstKept(oc *agentsession.CompactionEntry) (string, error) {
+	if id := r.from(oc, oc.FirstKept); id != "" {
+		return id, nil
+	}
+	if a, ok := r.place(oc.FirstKept); ok {
 		if ent, ok := r.red.Entry(a); ok && !agentsession.InContext(ent) {
 			return a, nil
 		}

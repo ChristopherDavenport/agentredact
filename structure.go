@@ -28,7 +28,7 @@ import (
 // marked [].
 //
 // What it may leave out, and what follows from leaving it out, is
-// [Redact]'s to check: a call left out takes its output, dispatches,
+// [Redact]'s to check: a call left out takes its output, result, dispatches,
 // decisions and links with it, and leaving out part of such a group,
 // a config entry, or a run's end alone is refused. See [Redact].
 //
@@ -148,7 +148,7 @@ func (leaveOut) RedactEntry(*EntryContext, agentsession.Entry) (agentsession.Ent
 // redaction leave out, wrapped with the position and ID of the entry
 // that would break the rule.
 var (
-	// ErrSplitsCall: a call's output, dispatch, decision or link left
+	// ErrSplitsCall: a call's output, result, dispatch, decision or link left
 	// out while the call is kept. Leaving out the call leaves out the
 	// whole group with it.
 	ErrSplitsCall = errors.New("agentredact: leaving the entry out splits a call from its records")

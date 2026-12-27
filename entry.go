@@ -206,7 +206,8 @@ const (
 	FindingExtension FindingKind = "extension-entry"
 	// FindingRestates: what restates entries left out without naming
 	// them: a branch or compaction summary, a converging entry, a pinned
-	// item, a trigger copied from a queued input left out.
+	// item, the words of an agent whose link was left out, a trigger copied
+	// from a queued input left out.
 	FindingRestates FindingKind = "restates-left-out"
 	// FindingHeaderName: a member of the header the format does not
 	// define whose name the string redactors would change, kept as
@@ -214,9 +215,10 @@ const (
 	// position 0.
 	FindingHeaderName FindingKind = "header-member-name"
 	// FindingMemberName: the name of an entry's member the format does
-	// not define, or of an item's own member, that the string redactors
-	// would change, kept as written, since the format keeps such names;
-	// at "" for the entry's member and "/item" for the item's.
+	// not define, or of a member at any depth of an item the entry holds,
+	// that the string redactors would change, kept as written, since the
+	// format keeps such names; at "" for the entry's member and at the
+	// item, such as "/item" or "/request/items/0", for an item's.
 	FindingMemberName FindingKind = "member-name"
 	// FindingRedactor: what a profile's own redactor reported through
 	// [EntryContext.Report].

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +158,53 @@ func TestVerdictOfScannedState(t *testing.T) {
 	}
 	if _, err := agentredact.WriteVerdict(red, agentredact.JudgedEntry(red), res.Verdict(), t0); !errors.Is(err, agentredact.ErrStateChanged) {
 		t.Errorf("a verdict on a session changed since the scan: %v, want ErrStateChanged", err)
+	}
+}
+
+// folded is a redaction of a session whose one secret is in the request of
+// a compaction's summary.
+func folded(t *testing.T, p agentredact.Profile) (*agentsession.Session, string) {
+	t.Helper()
+	s := agentsession.New(agentsession.Header{ID: "orig-scan-fold", CreatedAt: t0})
+	kept := ""
+	for i := range 2 {
+		e := agentsession.NewItemEntry(openresponses.UserText("hello"))
+		e.Timestamp = t0.Add(time.Duration(i+1) * time.Second)
+		id, err := s.Append(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept = id
+	}
+	comp, err := s.Compact(kept, openresponses.UserText("summary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp.Timestamp = t0.Add(time.Minute)
+	comp.Request = &agentsession.SummaryRequest{Items: openresponses.Items{openresponses.UserText("Summarise, my key is " + fakeAWS)}}
+	if _, err := s.Append(comp); err != nil {
+		t.Fatal(err)
+	}
+	res, err := agentredact.Redact(p, testKey(t), s, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.Session, res.Session.Leaf()
+}
+
+// TestScanSummaryRequest: a secret the redactors left in the request of a
+// compaction's summary is found, at the compaction.
+func TestScanSummaryRequest(t *testing.T) {
+	red, fold := folded(t, agentredact.Profile{Name: "scan.none@1"})
+	res, err := stub.Scan(context.Background(), red, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(res.Findings, Finding{Detector: "AWS", Artifact: ArtifactSession, Entry: fold, Count: 1}) {
+		t.Errorf("findings %+v, want one at the compaction", res.Findings)
+	}
+	red, _ = folded(t, agentredact.Profile{Name: "scan.default@1", Strings: []agentredact.StringRedactor{agentredact.DefaultPatterns()}})
+	if res, err = stub.Scan(context.Background(), red, nil); err != nil || !res.Pass() {
+		t.Errorf("redacted: %+v, %v", res, err)
 	}
 }

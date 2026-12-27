@@ -115,3 +115,27 @@ func TestReviewCapConservative(t *testing.T) {
 		t.Errorf("%v after %d requests; want ErrBudget before any", err, len(m.reqs))
 	}
 }
+
+// TestReviewReadsSummaryRequest: the model is shown the request of a
+// compaction's summary, as it is every member of an entry.
+func TestReviewReadsSummaryRequest(t *testing.T) {
+	red := redacted(t)
+	comp, err := red.Compact(red.Leaf(), openresponses.UserText("summary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp.Timestamp = t0.Add(time.Minute)
+	comp.Request = &agentsession.SummaryRequest{Config: agentsession.Settings{Instructions: "write for Fake Customer Inc"},
+		Items: openresponses.Items{openresponses.UserText("mention fakehost-review-02")}}
+	if _, err := red.Append(comp); err != nil {
+		t.Fatal(err)
+	}
+	m := &scripted{answers: []string{`{"flags":[]}`}}
+	if _, err := (Reviewer{Model: m, ModelName: "fake-model", MaxTokens: 100000}).Review(context.Background(), red); err != nil {
+		t.Fatal(err)
+	}
+	sent := m.reqs[0].Input[1].(*openresponses.Message).Content[0].(*openresponses.InputText).Text
+	if !strings.Contains(sent, "Fake Customer Inc") || !strings.Contains(sent, "fakehost-review-02") {
+		t.Errorf("the model was not shown the request:\n%s", sent)
+	}
+}

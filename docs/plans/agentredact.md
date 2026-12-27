@@ -217,7 +217,9 @@ the same store, and append to it as its original grows.
      and profile derive for it, held or not;
   3. `SetRedacted(e, spans)` with the positions it was made from;
   4. on a response, `Session.SetRequestHash(resp)`, after clearing
-     `RequestHash` when the original's did not verify;
+     `RequestHash` when the original's did not verify, and on a
+     compaction that records the request of its summary,
+     `Session.SummaryHashFor`, by the same rule;
   5. commit it in memory; the pass then writes the session whole
      through the store's `Importer` the first time (as its record, so a
      cas store does not hold it as a mirror), and after that `Append`s

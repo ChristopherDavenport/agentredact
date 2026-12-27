@@ -5,6 +5,60 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 minor
 versions may break the API.
 
+## Unreleased
+
+What a redaction writes changes for the sessions named below, so give a
+profile a new version; the command's default profile is now `default@4`.
+A redaction written under an old version resumes with `ErrResumeDiverged`
+where it differs.
+
+### Security
+
+- **What a record says of another session kept its native ID and the
+  original hash of its entry.** The format defines no reference in the data
+  of a custom entry, an outcome's details or a trigger's own members, so
+  the `origins` an agent claimed (`a2a-mcp:reached`), the entry a judge's
+  assessment names (`agentmonitor:assessment`) and the session a message's
+  trigger names were kept as written. The session is now named by its
+  redaction, an entry of this session by the one standing for it, and any
+  other by `[REDACTED entry#<n>]` (counted under `entry`). This is so in
+  every profile.
+- **A name inside an item was reported only for an `item` entry, and only
+  at the item's top level.** The format keeps such names as written, so one
+  the string redactors would change must be reported: it now is at any
+  depth, as in the data of an event, and in every entry that holds an item
+  (`queued`, `result`, `presentation`, a summary, a pin, the items of a
+  summary's request). `FindingMemberName` blocks publishing unless
+  accepted, so a session holding one is now held.
+
+### Changed
+
+- **Format 0.28: the request of a compaction's summary is redacted.** Its
+  settings (instructions, tools, the texts of its `omit`, `extra`), the
+  items it added, and their images and blobs pass the rules, the findings,
+  the scan and the review as the same members elsewhere do, and its
+  `request_hash` is the one the redacted session rebuilds, given only when
+  the original's verified.
+- A structural redactor can leave out a call that has a `result` (since
+  0.15), an item a `presentation` names (since 0.26), a call whose agent's
+  words an item's `from_link` ties to it (a `peer`'s since 0.14, any
+  callee's since 0.28): the first two leave with it, and the item loses its
+  `from_link` and is reported (`restates-left-out`). Each was refused
+  before.
+- Dependencies: agentsession's release of format 0.28, up from v0.0.45, so
+  a redacted session is now written in that format, which a reader of 0.27
+  refuses. An `env` entry's `place` (0.25) is removed whole, whatever the
+  profile.
+
+### Fixed
+
+- An `omit` whose listed items were all left out was dropped with the
+  `outputs` and `images` it also held; an entry left out of its `outputs`
+  lists was named by what stood in its place, or refused; and so was the
+  one its `images`' `before` names, which bounds a range from below. The
+  lists now lose the entry, and `before` names the first one kept from it
+  on, in a config entry, a checkpoint and a summary's request.
+
 ## v0.0.8 - 2026-12-15
 
 ### Security

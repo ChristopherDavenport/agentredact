@@ -5,7 +5,7 @@ Redaction and publishing for agent sessions, built on
 agentredact writes a redacted copy of each session in a store and
 decides which of those copies may leave it.
 
-A redacted session, in agentsession's format 0.21, is a session of its
+A redacted session, in agentsession's format 0.28, is a session of its
 own made from an original:
 
 - every entry the redaction writes carries `redacted`, the positions
@@ -34,7 +34,7 @@ URL encoding or image bytes are not found by the redactors.
 
 ```go
 p := agentredact.Profile{
-	Name: "default@3",
+	Name: "default@4",
 	Strings: []agentredact.StringRedactor{
 		agentredact.Secrets(apiKey),
 		agentredact.HomePaths(home),
@@ -192,7 +192,7 @@ changes what a profile writes, so it takes a new version.
 `Result.Counts` and `SessionReport.Counts` say how many replacements
 each kind of string redactor made in the whole redaction, recounted on
 every run: `secret`, each pattern's name, `email`, `ipv4`, `ipv6`,
-`phone`, `identity`, `home`, `rules`. A count, never a value: what a
+`phone`, `identity`, `entry`, `home`, `rules`. A count, never a value: what a
 dataset card needs to say how the data was cleaned. A redactor of your
 own counts through `Placeholders.For` or `Placeholders.Count`.
 
@@ -217,6 +217,31 @@ not numbered.
 `ParseRules` reads a rules file in git-filter-repo's `--replace-text`
 form (`literal==>replacement`, `regex:pattern==>replacement`,
 `glob:pattern==>replacement`, a bare line for `***REMOVED***`).
+
+### What a record says of another session
+
+A record names another session and an entry of it in two ways. The
+members the format defines (a link's `session`, a `judged_by`'s, a
+`parents` element, `copied_from`) are references, and are re-pointed. The
+words of a writer are text to the format, so every redaction reads those
+it can tell, whatever the profile, by whole strings of the one entry:
+
+- the `session` beside an `entry` or a `call` in a custom entry's data or
+  an outcome's details, as in the `origins` of `a2a-mcp:reached` and in
+  `agentmonitor:assessment`, and the `session` a trigger names, become the
+  ID of that session's redaction, held or not;
+- the hash of an entry of this session there becomes that of the entry
+  standing for it; the hash of another session's entry, or of one left
+  out, becomes `[REDACTED entry#<n>]`, since a kept original hash
+  confirms a guess at what was redacted.
+
+A callee's `url`, `task` and `context`, and the ones a trigger's `callee`
+repeats, are the other system's words: text, which the profile's rules
+reach (a password in a URL, a pattern, a rule naming a host) and which is
+otherwise kept, as are call IDs. A profile that must hide which agents were
+called names them in its rules. A judge's own session holds what the judge
+was shown of the session it judged: a structural redactor that leaves
+entries out of the one leaves the copy in the other, so choose both.
 
 ### Leaving entries out
 
@@ -253,7 +278,8 @@ p.Sessions = []agentredact.SessionRedactor{agentredact.KeepLeafPath()}
   entries to leave out, whole branches only.
 
 What is left out never breaks the format. A call leaves with its
-output, dispatches, decisions and links; a queued input with the items
+output, result, dispatches, decisions and links; a presentation with any
+item it was sent in place of; a queued input with the items
 drained from it, since it holds the input verbatim; a response with its
 items, when every one of them is left out; a run's end with its start.
 Leaving out a member of such a group while its head is kept, a config
@@ -275,7 +301,8 @@ conversation cannot be kept in place, and the redaction is refused.
 Where leaving out changes a kept entry, `Redact` carries it through. A
 reference names the entry's block placeholder; with none, a label or
 outcome naming it is left out too, and a `judged_by` target, a
-`parents` element, a `queued_from` or an omit item is removed. A run
+`parents` element, a `queued_from`, a `from_link` or an entry an omit
+lists is removed, in the omit of a summary's request too. A run
 end's pending list and reason follow its redacted segment, a pinned
 item leaves with its entry, and an omit list loses what was left out.
 
@@ -289,6 +316,8 @@ changing requests. `Redact` keeps them and reports each in
   item, covers entries left out before its `first_kept`;
 - an entry converging a branch left out: what it merged is in its own
   payload;
+- an item an agent's link brought in, when the link is left out with its
+  call: it keeps the agent's words and loses its `from_link`;
 - an item's `source` or a run start's `trigger` copying the trigger of
   a queued input left out.
 
@@ -381,7 +410,10 @@ Rewriter and is renamed (RFC 0001 0.14). Two names a redaction makes
 one are refused (`agentsession.ErrKeyCollision`), with a message naming
 neither. The names of the header's own members are the format's and
 are kept as written, their values rewritten; one the string redactors
-would change is reported (`FindingHeaderName`).
+would change is reported (`FindingHeaderName`). So are the names of an
+entry's own members and, at any depth, those inside an item, wherever an
+entry holds one, such as the items a summary's request added
+(`FindingMemberName`).
 
 ### Kept as written
 
