@@ -138,6 +138,13 @@ then leads to no published redaction.
 A profile names one set of rules; change the rules and bump the
 version, or two redactions end up mixed in one session.
 
+A store redacted under `default@3` keeps other sessions' native IDs and the
+hashes listed below in the clear until it is redacted again and the old
+redactions are removed: run `agentredact redact`, `scan` and `publish`, which
+write new ones under `default@4`, then delete every session whose header has
+`"profile":"default@3"` in `redacted_from` (`Store.Delete`, and `Store.Sweep`
+in a cas store), in the private store and in the published one.
+
 ### Home directories, session IDs and identity values
 
 - `HomePaths(home)` shortens a path under home to `~`, home bounded on
@@ -242,6 +249,28 @@ otherwise kept, as are call IDs. A profile that must hide which agents were
 called names them in its rules. A judge's own session holds what the judge
 was shown of the session it judged: a structural redactor that leaves
 entries out of the one leaves the copy in the other, so choose both.
+
+A plain hash of the original's content confirms a guess at it and has
+nothing left to verify in the copy, so each one known is left out, in every
+profile (`hashes.go`):
+
+| Where | Left out | A hash of |
+| --- | --- | --- |
+| `agentmonitor:assessment` | `view_hash` | what a judge was shown |
+| a compaction's `fold`, `agentturn:compaction_failed`, `agentturn:model_blocked` | `request_hash`, `prefix_hash` | a request, a transcript |
+| a run start's `config_base` | the member | the settings, instructions among them |
+| `agentmemory:render`, `agentmemory:write` | `hash`, `base`, `meta_hash`, `prev`, `replaced` | a memory |
+| `agentskill:read` | `sha256`, `frontmatter_sha256` | a skill |
+| `agentpolicy:verdict` | `source_hash`, `hash` | a rules file |
+| `dax`'s grants of servers, the header's `dax:executor` | `address_sha256`, `url_sha256`, `declaration_sha256`, `sha256` | an address, a command line |
+| `clinesdk:sidecar` | `source_prefix_hash` | a transcript |
+| `agenteval:snapshot` | `digest`, and `data`, the patch itself in base64 | a workspace's changes |
+
+Kept, since something still reads them by it: an env entry's file hashes and
+git revisions under a profile with no `Environment`, and the ID of an MCP
+event source (`mcp:` and a cut hash of its server, type and arguments),
+which ties its events to its record. A hash in a line another harness wrote,
+kept whole by an import, is not known.
 
 ### Leaving entries out
 

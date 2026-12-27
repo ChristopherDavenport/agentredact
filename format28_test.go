@@ -2,6 +2,7 @@ package agentredact
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -516,4 +517,67 @@ func TestClaims(t *testing.T) {
 	if !strings.Contains(string(fileOf(t, res.Session)), `"about":"[REDACTED entry#2]"`) {
 		t.Errorf("the note names the entry left out otherwise:\n%s", fileOf(t, res.Session))
 	}
+}
+
+// TestContentHashesLeftOut: a plain hash of what the original held, which a
+// writer keeps in a record of its own, is in no redacted copy, whatever the
+// profile, and a workspace's patch in base64 is not either; what says
+// nothing of the content stays, and so does the name of an entry of this
+// session.
+func TestContentHashesLeftOut(t *testing.T) {
+	const hex = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+	c := &clock{}
+	s := agentsession.New(agentsession.Header{ID: "orig-hashes", CreatedAt: t0, Extra: map[string]json.RawMessage{
+		"dax:executor": json.RawMessage(`{"sha256":"` + hex + `"}`), "dax.context": json.RawMessage(`{"window":1000}`)}})
+	start := agentsession.NewRunStart("run-1", agentsession.SourceInput, "")
+	start.Unknown = map[string]json.RawMessage{"config_base": json.RawMessage(`"sha256:` + hex + `"`)}
+	appendAt(t, s, c, start)
+	first := appendAt(t, s, c, user("first"))
+	turn(t, s, c, "resp-1", "one")
+	for _, x := range []struct{ ns, data string }{
+		{"agentmonitor:assessment", `{"session":"orig-hashes","view_hash":"` + hex + `","millis":3}`},
+		{"agentturn:compaction_failed", `{"error":"kept 1","split":4,"prefix_hash":"` + hex + `","request_hash":"sha256:` + hex + `"}`},
+		{"agentturn:model_blocked", `{"error":"kept 2","request_hash":"sha256:` + hex + `"}`},
+		{"agentmemory:render", `{"entries":[{"scope":"user","name":"kept-3","hash":"sha256:` + hex + `","bytes":7}]}`},
+		{"agentmemory:render", `{"base":"sha256:` + hex + `","hash":"sha256:` + hex + `","entries":[{"keep":1}]}`},
+		{"agentmemory:write", `{"tool":"memory","change":{"seq":4,"entry":{"name":"kept-4","hash":"sha256:` + hex + `","meta_hash":"sha256:` + hex + `"},"prev":"sha256:` + hex + `","replaced":"sha256:` + hex + `"}}`},
+		{"agentskill:read", `{"name":"kept-5","bytes":9,"sha256":"` + hex + `","frontmatter_sha256":"` + hex + `"}`},
+		{"agentpolicy:verdict", `{"action":"allow","source":"kept-6","source_hash":"` + hex + `","policy":{"sources":[{"name":"user","hash":"` + hex + `"}]}}`},
+		{"dax", `{"kind":"grant_servers","grants":[{"rule":"kept-7","server":{"name":"s","address_sha256":"` + hex + `","url_sha256":"` + hex + `","declaration_sha256":"` + hex + `"}}]}`},
+		{"agenteval:snapshot", `{"target":"` + first + `","task":"kept-8","data":"` + base64.StdEncoding.EncodeToString([]byte("+the password is "+fakePassword)) + `","digest":"sha256:` + hex + `","size":40}`},
+		{"fake:other", `{"digest":"an image is pinned by sha256:` + hex[:12] + `"}`},
+	} {
+		appendAt(t, s, c, &agentsession.CustomEntry{NS: x.ns, Data: json.RawMessage(x.data)})
+	}
+	kept := appendAt(t, s, c, user("second"))
+	comp, err := s.Compact(kept, openresponses.UserText("summary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp.Unknown = map[string]json.RawMessage{
+		"fold":             json.RawMessage(`{"request_hash":"sha256:` + hex + `","response_id":"resp-fold","budget":900}`),
+		"clinesdk:sidecar": json.RawMessage(`{"source_prefix_hash":"sha256:` + hex + `","source_message_count":6}`),
+	}
+	appendAt(t, s, c, comp)
+	forked := agentsession.NewSpawnLink(agentsession.SpawnedSessionID("orig-hashes", "helper"), "helper")
+	forked.Unknown = map[string]json.RawMessage{"agentturn:fork_base": json.RawMessage(`"` + first + `"`)}
+	appendAt(t, s, c, forked)
+
+	p := Profile{Name: "test.nothing@1"} // no rule of its own
+	res := redact(t, p, s, nil)
+	absent(t, res, hex, first, base64.StdEncoding.EncodeToString([]byte("+the password is "))[:16])
+	file := string(fileOf(t, res.Session))
+	for i := 1; i <= 8; i++ {
+		if !strings.Contains(file, fmt.Sprintf("kept %d", i)) && !strings.Contains(file, fmt.Sprintf("kept-%d", i)) {
+			t.Errorf("what record %d says beside its hash was lost", i)
+		}
+	}
+	mine := agentsession.FileOrder(res.Session)[1].Base().ID
+	for _, want := range []string{`{"base":"","entries":[{"keep":1}]}`, `"fold":{"budget":900,"response_id":"resp-fold"}`, `"source_message_count":6`,
+		`"agentturn:fork_base":"` + mine + `"`, `"target":"` + mine + `"`, `"dax.context":{"window":1000}`, hex[:12]} {
+		if !strings.Contains(file, want) {
+			t.Errorf("the redaction lacks %s:\n%s", want, file)
+		}
+	}
+	resumeEqualsFresh(t, p, s, res.Session)
 }

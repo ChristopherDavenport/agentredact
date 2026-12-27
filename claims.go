@@ -1,6 +1,10 @@
 package agentredact
 
 import (
+	"encoding/json"
+	"maps"
+	"slices"
+
 	"github.com/ChristopherDavenport/agentsession"
 )
 
@@ -17,8 +21,9 @@ import (
 //     the origins of an a2a-mcp:reached record and an
 //     agentmonitor:assessment do: the session is named by its redaction,
 //     as every reference to a session is, and the entry as below;
-//   - in data, anywhere, the hash of an entry of this session, named by
-//     the entry standing for it;
+//   - in data, and in a member of the entry the format does not define,
+//     anywhere, the hash of an entry of this session, named by the entry
+//     standing for it;
 //   - the session a trigger names, as the message of another agent does.
 //
 // The entry of another session, and one left out, are a placeholder,
@@ -30,7 +35,7 @@ import (
 // holds the name, since another party may have claimed it, and a session
 // named "a" would else be replaced throughout.
 func (r *redaction) claimsIn(e agentsession.Entry) (map[string]string, error) {
-	var data []byte
+	var data json.RawMessage
 	var trigger *agentsession.Trigger
 	switch v := e.(type) {
 	case *agentsession.CustomEntry:
@@ -56,13 +61,6 @@ func (r *redaction) claimsIn(e agentsession.Entry) (map[string]string, error) {
 			return nil, err
 		}
 		session(v)
-	}
-	if len(data) == 0 {
-		return out, nil
-	}
-	tree, err := decodeTree(data)
-	if err != nil {
-		return nil, err
 	}
 	own := func(s string) {
 		if !agentsession.ValidHash(s) || r.placed[s] == nil {
@@ -97,7 +95,20 @@ func (r *redaction) claimsIn(e agentsession.Entry) (map[string]string, error) {
 			}
 		}
 	}
-	walk(tree)
+	raws := []json.RawMessage{data}
+	for _, k := range slices.Sorted(maps.Keys(e.Base().Unknown)) {
+		raws = append(raws, e.Base().Unknown[k])
+	}
+	for _, raw := range raws {
+		if len(raw) == 0 {
+			continue
+		}
+		tree, err := decodeTree(raw)
+		if err != nil {
+			return nil, err
+		}
+		walk(tree)
+	}
 	return out, nil
 }
 

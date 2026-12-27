@@ -23,6 +23,15 @@ where it differs.
   redaction, an entry of this session by the one standing for it, and any
   other by `[REDACTED entry#<n>]` (counted under `entry`). This is so in
   every profile.
+- **A plain hash of the original's content stayed in the records of other
+  writers**, where it confirms a guess at what was redacted. Each one known
+  is left out, in every profile: a judge's `view_hash`; the `request_hash`
+  a compaction's `fold` repeats, and those of a failed fold and a blocked
+  request; a run start's `config_base`; the hashes of memories, skills,
+  rules files, server addresses and a Cline sidecar's prefix. The README
+  lists them, and what is kept.
+- **An `agenteval:snapshot` kept the workspace's patch in base64, which no
+  string redactor reads.** Its `data` and `digest` are left out.
 - **A name inside an item was reported only for an `item` entry, and only
   at the item's top level.** The format keeps such names as written, so one
   the string redactors would change must be reported: it now is at any

@@ -292,7 +292,10 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // session a trigger names, are named by their redaction; the hash of an
 // entry of this session there is that of the entry standing for it; and
 // that of another session's entry, or of one left out, is
-// "[REDACTED entry#<n>]".
+// "[REDACTED entry#<n>]". The plain hashes of the original's content that
+// records of known writers hold, such as a judge's of what it was shown, are
+// left out of the data of a custom entry, an entry's own members and the
+// header's.
 //
 // An original that is a fork, one with a base, is redacted without a
 // base unless an origin is given: its prefix is redacted into entries of
@@ -593,6 +596,9 @@ func (r *redaction) walk(upto int, check bool) error {
 		if err := writeUnmet(body, unmet); err != nil {
 			return entryErr(r.origID, pos, e, err)
 		}
+		if err := leaveOutHashes(body); err != nil {
+			return entryErr(r.origID, pos, e, err)
+		}
 		if err := r.entry(pos, e, body); err != nil {
 			return entryErr(r.origID, pos, e, err)
 		}
@@ -730,6 +736,9 @@ func redactedHeader(p Profile, h agentsession.Header, names *agentsession.Redact
 	n, err := agentsession.RewriteHeaderStrings(src, f)
 	if err != nil {
 		return agentsession.Header{}, quietRewriteErr(err)
+	}
+	if err := leaveOutMemberHashes(n.Extra); err != nil {
+		return agentsession.Header{}, err
 	}
 	n.Format, n.Base = "", ""
 	n.Records = append([]string(nil), h.Records...)
