@@ -139,7 +139,7 @@ A profile names one set of rules; change the rules and bump the
 version, or two redactions end up mixed in one session.
 
 A store redacted under `default@3` keeps other sessions' native IDs and the
-hashes listed below in the clear until it is redacted again and the old
+hashes named below in the clear until it is redacted again and the old
 redactions are removed: run `agentredact redact`, `scan` and `publish`, which
 write new ones under `default@4`, then delete every session whose header has
 `"profile":"default@3"` in `redacted_from` (`Store.Delete`, and `Store.Sweep`
@@ -199,7 +199,7 @@ changes what a profile writes, so it takes a new version.
 `Result.Counts` and `SessionReport.Counts` say how many replacements
 each kind of string redactor made in the whole redaction, recounted on
 every run: `secret`, each pattern's name, `email`, `ipv4`, `ipv6`,
-`phone`, `identity`, `entry`, `home`, `rules`. A count, never a value: what a
+`phone`, `identity`, `hash`, `home`, `rules`. A count, never a value: what a
 dataset card needs to say how the data was cleaned. A redactor of your
 own counts through `Placeholders.For` or `Placeholders.Count`.
 
@@ -227,50 +227,32 @@ form (`literal==>replacement`, `regex:pattern==>replacement`,
 
 ### What a record says of another session
 
-A record names another session and an entry of it in two ways. The
-members the format defines (a link's `session`, a `judged_by`'s, a
-`parents` element, `copied_from`) are references, and are re-pointed. The
-words of a writer are text to the format, so every redaction reads those
-it can tell, whatever the profile, by whole strings of the one entry:
+The members the format has name a session or an entry (a `parents` element,
+`copied_from`, the `session` of a link without a `url`) are references, and
+are re-pointed. The rest is text to it: an origin an agent claimed, a judge's
+account of what it judged, the caller a trigger names, an event's data. Every
+redaction reads these by whole strings, whatever the profile:
 
-- the `session` beside an `entry` or a `call` in a custom entry's data or
-  an outcome's details, as in the `origins` of `a2a-mcp:reached` and in
-  `agentmonitor:assessment`, and the `session` a trigger names, become the
-  ID of that session's redaction, held or not;
-- the hash of an entry of this session there becomes that of the entry
-  standing for it; the hash of another session's entry, or of one left
-  out, becomes `[REDACTED entry#<n>]`, since a kept original hash
-  confirms a guess at what was redacted.
+- the hash of an entry of this session becomes that of the entry standing for
+  it, wherever text holds it;
+- the `session` beside an `entry` or a `call`, and the one a trigger names,
+  become the ID of that session's redaction, held or not;
+- the hash of an entry left out, of another session's entry beside its
+  session, and, in data the format does not define, any other SHA-256 becomes
+  `[REDACTED hash#<n>]`: a kept hash of what the original held confirms a
+  guess at it. That data is a custom entry's `data`, an outcome's `details`
+  and the members of an entry or the header the format does not define. A
+  digest in an item can be content, and is kept;
+- text that such data holds in base64, as a workspace's patch, goes through
+  the string redactors decoded, and is encoded again.
 
-A callee's `url`, `task` and `context`, and the ones a trigger's `callee`
-repeats, are the other system's words: text, which the profile's rules
-reach (a password in a URL, a pattern, a rule naming a host) and which is
-otherwise kept, as are call IDs. A profile that must hide which agents were
-called names them in its rules. A judge's own session holds what the judge
-was shown of the session it judged: a structural redactor that leaves
-entries out of the one leaves the copy in the other, so choose both.
-
-A plain hash of the original's content confirms a guess at it and has
-nothing left to verify in the copy, so each one known is left out, in every
-profile (`hashes.go`):
-
-| Where | Left out | A hash of |
-| --- | --- | --- |
-| `agentmonitor:assessment` | `view_hash` | what a judge was shown |
-| a compaction's `fold`, `agentturn:compaction_failed`, `agentturn:model_blocked` | `request_hash`, `prefix_hash` | a request, a transcript |
-| a run start's `config_base` | the member | the settings, instructions among them |
-| `agentmemory:render`, `agentmemory:write` | `hash`, `base`, `meta_hash`, `prev`, `replaced` | a memory |
-| `agentskill:read` | `sha256`, `frontmatter_sha256` | a skill |
-| `agentpolicy:verdict` | `source_hash`, `hash` | a rules file |
-| `dax`'s grants of servers, the header's `dax:executor` | `address_sha256`, `url_sha256`, `declaration_sha256`, `sha256` | an address, a command line |
-| `clinesdk:sidecar` | `source_prefix_hash` | a transcript |
-| `agenteval:snapshot` | `digest`, and `data`, the patch itself in base64 | a workspace's changes |
-
-Kept, since something still reads them by it: an env entry's file hashes and
-git revisions under a profile with no `Environment`, and the ID of an MCP
-event source (`mcp:` and a cut hash of its server, type and arguments),
-which ties its events to its record. A hash in a line another harness wrote,
-kept whole by an import, is not known.
+A callee in another system is that system's to name: the `session`, `url`,
+`task` and `context` of a link with a `url`, and the `callee` of a trigger,
+are text, which the profile's rules reach and which is otherwise kept, as are
+call IDs. A profile that must hide which agents were called names them in its
+rules. A judge's own session holds what the judge was shown of the session it
+judged: a structural redactor that leaves entries out of the one leaves the
+copy in the other, so choose both.
 
 ### Leaving entries out
 
@@ -346,7 +328,8 @@ changing requests. `Redact` keeps them and reports each in
 - an entry converging a branch left out: what it merged is in its own
   payload;
 - an item an agent's link brought in, when the link is left out with its
-  call: it keeps the agent's words and loses its `from_link`;
+  call: it keeps the agent's words, and loses its `from_link` and its
+  trigger's `callee`;
 - an item's `source` or a run start's `trigger` copying the trigger of
   a queued input left out.
 
@@ -439,10 +422,11 @@ Rewriter and is renamed (RFC 0001 0.14). Two names a redaction makes
 one are refused (`agentsession.ErrKeyCollision`), with a message naming
 neither. The names of the header's own members are the format's and
 are kept as written, their values rewritten; one the string redactors
-would change is reported (`FindingHeaderName`). So are the names of an
-entry's own members and, at any depth, those inside an item, wherever an
-entry holds one, such as the items a summary's request added
-(`FindingMemberName`).
+would change is reported (`FindingHeaderName`). So, as `FindingMemberName`,
+are the names of an entry's own members, the names at any depth inside an
+item, a tool (the properties its `parameters` describe) and a text format,
+wherever an entry holds one, a summary's request included, and a
+presentation's `by`, which the format keeps as the name of a program.
 
 ### Kept as written
 

@@ -400,6 +400,9 @@ func TestFromLinkLeftOut(t *testing.T) {
 	appendAt(t, s, c, agentsession.NewItemEntry(openresponses.NewFunctionCallOutput("call-a", "started")))
 	said := agentsession.NewItemEntry(eventItem(t, `{"text":"halfway"}`))
 	said.FromLink, said.Source = link, &agentsession.Trigger{Kind: "source-event", Ref: "fake/1", Source: "agents"}
+	if err := said.Source.SetMember("callee", map[string]string{"url": "https://agent.example.invalid/a2a", "task": "task-1"}); err != nil {
+		t.Fatal(err)
+	}
 	appendAt(t, s, c, said) // 6
 	respond(t, s, c, "resp-2", agentsession.NewItemEntry(openresponses.AssistantText("ok")))
 	if err := s.VerifyRecords(s.Leaf()); err != nil {
@@ -407,8 +410,8 @@ func TestFromLinkLeftOut(t *testing.T) {
 	}
 	res := redact(t, testProfile(), s, nil)
 	order := agentsession.FileOrder(res.Session)
-	if got := order[5].(*agentsession.ItemEntry); got.FromLink != order[3].Base().ID {
-		t.Errorf("from_link %q, want the link's redaction", got.FromLink)
+	if got := order[5].(*agentsession.ItemEntry); got.FromLink != order[3].Base().ID || got.Source.Unknown["callee"] == nil {
+		t.Errorf("from_link %q under %+v, want the link's redaction and the callee kept", got.FromLink, got.Source)
 	}
 	for _, tt := range []struct {
 		red  EntryRedactor
@@ -424,7 +427,7 @@ func TestFromLinkLeftOut(t *testing.T) {
 			continue
 		}
 		checkStructural(t, p, s, res, tt.want)
-		absent(t, res, "from_link", "agent.example.invalid")
+		absent(t, res, "from_link", "agent.example.invalid", "task-1")
 		if !hasFinding(res, 6, "/from_link") {
 			t.Errorf("findings %+v, want the event at 6", res.Findings)
 		}
@@ -494,7 +497,7 @@ func TestClaims(t *testing.T) {
 	file := string(fileOf(t, res.Session))
 	for _, want := range []string{
 		`"session":"` + redIDOf(caller, p.Name) + `"`,
-		`{"entry":"[REDACTED entry#1]","session":"` + redIDOf(callee, p.Name) + `"}`,
+		`{"entry":"[REDACTED hash#1]","session":"` + redIDOf(callee, p.Name) + `"}`,
 		`"entry":"` + call + `"`,
 		`"session":"` + redIDOf("fake-native-judge", p.Name) + `"`,
 		`"call":"call-of-caller"`, // a call_id pairs entries across sessions, kept
@@ -514,70 +517,86 @@ func TestClaims(t *testing.T) {
 	turn(t, s, c, "resp-3", "ok")
 	res = redact(t, p, s, nil)
 	absent(t, res, agentsession.FileOrder(s)[0].Base().ID)
-	if !strings.Contains(string(fileOf(t, res.Session)), `"about":"[REDACTED entry#2]"`) {
+	if !strings.Contains(string(fileOf(t, res.Session)), `"about":"[REDACTED hash#2]"`) {
 		t.Errorf("the note names the entry left out otherwise:\n%s", fileOf(t, res.Session))
 	}
 }
 
-// TestContentHashesLeftOut: a plain hash of what the original held, which a
-// writer keeps in a record of its own, is in no redacted copy, whatever the
-// profile, and a workspace's patch in base64 is not either; what says
-// nothing of the content stays, and so does the name of an entry of this
-// session.
-func TestContentHashesLeftOut(t *testing.T) {
-	const hex = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+// TestHashesInData: a hash that is no entry's of this session, in data the
+// format does not define, is a placeholder whoever wrote it and under no
+// rule of the profile's, the same one for the same hash; an entry's is that
+// of its redaction, wherever text holds it; a patch in base64 is redacted
+// decoded; and a digest in an item, which can be content, is kept.
+func TestHashesInData(t *testing.T) {
+	const hex, digest = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", "00000000000000000000000000000000000000000000000000000000000000ff"
+	patch := func(text string) string {
+		return base64.StdEncoding.EncodeToString([]byte("+the password is " + text + "\n"))
+	}
 	c := &clock{}
-	s := agentsession.New(agentsession.Header{ID: "orig-hashes", CreatedAt: t0, Extra: map[string]json.RawMessage{
-		"dax:executor": json.RawMessage(`{"sha256":"` + hex + `"}`), "dax.context": json.RawMessage(`{"window":1000}`)}})
+	s := agentsession.New(agentsession.Header{ID: "orig-hashes", CreatedAt: t0, Extra: map[string]json.RawMessage{"fake:executor": json.RawMessage(`{"sha256":"` + hex + `"}`)}})
 	start := agentsession.NewRunStart("run-1", agentsession.SourceInput, "")
 	start.Unknown = map[string]json.RawMessage{"config_base": json.RawMessage(`"sha256:` + hex + `"`)}
 	appendAt(t, s, c, start)
 	first := appendAt(t, s, c, user("first"))
 	turn(t, s, c, "resp-1", "one")
-	for _, x := range []struct{ ns, data string }{
-		{"agentmonitor:assessment", `{"session":"orig-hashes","view_hash":"` + hex + `","millis":3}`},
-		{"agentturn:compaction_failed", `{"error":"kept 1","split":4,"prefix_hash":"` + hex + `","request_hash":"sha256:` + hex + `"}`},
-		{"agentturn:model_blocked", `{"error":"kept 2","request_hash":"sha256:` + hex + `"}`},
-		{"agentmemory:render", `{"entries":[{"scope":"user","name":"kept-3","hash":"sha256:` + hex + `","bytes":7}]}`},
-		{"agentmemory:render", `{"base":"sha256:` + hex + `","hash":"sha256:` + hex + `","entries":[{"keep":1}]}`},
-		{"agentmemory:write", `{"tool":"memory","change":{"seq":4,"entry":{"name":"kept-4","hash":"sha256:` + hex + `","meta_hash":"sha256:` + hex + `"},"prev":"sha256:` + hex + `","replaced":"sha256:` + hex + `"}}`},
-		{"agentskill:read", `{"name":"kept-5","bytes":9,"sha256":"` + hex + `","frontmatter_sha256":"` + hex + `"}`},
-		{"agentpolicy:verdict", `{"action":"allow","source":"kept-6","source_hash":"` + hex + `","policy":{"sources":[{"name":"user","hash":"` + hex + `"}]}}`},
-		{"dax", `{"kind":"grant_servers","grants":[{"rule":"kept-7","server":{"name":"s","address_sha256":"` + hex + `","url_sha256":"` + hex + `","declaration_sha256":"` + hex + `"}}]}`},
-		{"agenteval:snapshot", `{"target":"` + first + `","task":"kept-8","data":"` + base64.StdEncoding.EncodeToString([]byte("+the password is "+fakePassword)) + `","digest":"sha256:` + hex + `","size":40}`},
-		{"fake:other", `{"digest":"an image is pinned by sha256:` + hex[:12] + `"}`},
-	} {
-		appendAt(t, s, c, &agentsession.CustomEntry{NS: x.ns, Data: json.RawMessage(x.data)})
-	}
+	appendAt(t, s, c, &agentsession.CustomEntry{NS: "fake:record", Data: json.RawMessage(
+		`{"view_hash":"` + hex + `","of":[{"sha256":"sha256:` + hex + `"}],"` + hex + `":1,"target":"` + first + `","patch":"` + patch(fakePassword) + `","id":"abc","said":"see ` + hex + `"}`)})
+	appendAt(t, s, c, agentsession.NewItemEntry(eventItem(t, `{"image":"sha256:`+digest+`","about":"`+first+`"}`)))
 	kept := appendAt(t, s, c, user("second"))
 	comp, err := s.Compact(kept, openresponses.UserText("summary"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	comp.Unknown = map[string]json.RawMessage{
-		"fold":             json.RawMessage(`{"request_hash":"sha256:` + hex + `","response_id":"resp-fold","budget":900}`),
-		"clinesdk:sidecar": json.RawMessage(`{"source_prefix_hash":"sha256:` + hex + `","source_message_count":6}`),
-	}
+	comp.Unknown = map[string]json.RawMessage{"fold": json.RawMessage(`{"request_hash":"sha256:` + hex + `","budget":900}`)}
+	comp.Request = &agentsession.SummaryRequest{Config: agentsession.Settings{Extra: map[string]json.RawMessage{"previous": json.RawMessage(`"` + first + `"`)}}}
 	appendAt(t, s, c, comp)
-	forked := agentsession.NewSpawnLink(agentsession.SpawnedSessionID("orig-hashes", "helper"), "helper")
-	forked.Unknown = map[string]json.RawMessage{"agentturn:fork_base": json.RawMessage(`"` + first + `"`)}
-	appendAt(t, s, c, forked)
-
-	p := Profile{Name: "test.nothing@1"} // no rule of its own
+	p := Profile{Name: "test.hashes@1", Strings: []StringRedactor{Secrets(fakePassword)}}
 	res := redact(t, p, s, nil)
-	absent(t, res, hex, first, base64.StdEncoding.EncodeToString([]byte("+the password is "))[:16])
 	file := string(fileOf(t, res.Session))
-	for i := 1; i <= 8; i++ {
-		if !strings.Contains(file, fmt.Sprintf("kept %d", i)) && !strings.Contains(file, fmt.Sprintf("kept-%d", i)) {
-			t.Errorf("what record %d says beside its hash was lost", i)
-		}
-	}
+	absent(t, res, first, patch(fakePassword))
 	mine := agentsession.FileOrder(res.Session)[1].Base().ID
-	for _, want := range []string{`{"base":"","entries":[{"keep":1}]}`, `"fold":{"budget":900,"response_id":"resp-fold"}`, `"source_message_count":6`,
-		`"agentturn:fork_base":"` + mine + `"`, `"target":"` + mine + `"`, `"dax.context":{"window":1000}`, hex[:12]} {
-		if !strings.Contains(file, want) {
-			t.Errorf("the redaction lacks %s:\n%s", want, file)
+	for want, n := range map[string]int{
+		`"[REDACTED hash#1]"`:   5, // the executor's, the run start's, both of the record, and the fold's
+		`"[REDACTED hash#1]":1`: 1, // a name in data is data
+		hex:                     1, // inside a longer text, as any text
+		digest:                  1,
+		`"` + mine + `"`:        5, // its id, a child's parent, and the three that name it
+		patch("[REDACTED#1]"):   1,
+	} {
+		if want == `"[REDACTED hash#1]"` {
+			n++ // the name below
+		}
+		if got := strings.Count(file, want); got != n {
+			t.Errorf("%d of %s, want %d:\n%s", got, want, n, file)
 		}
 	}
 	resumeEqualsFresh(t, p, s, res.Session)
+}
+
+// TestNamesKeptAreReported: a property of a tool's parameters or of a text
+// format, and who made a presentation, are names the format keeps, reported
+// where the string redactors would change one.
+func TestNamesKeptAreReported(t *testing.T) {
+	c := &clock{}
+	schema := json.RawMessage(`{"type":"object","properties":{"` + fakePassword + `":{}}}`)
+	tool := openresponses.Tools{&openresponses.FunctionTool{Name: "fake_tool", Parameters: schema}}
+	s := newOriginal("orig-names")
+	appendAt(t, s, c, &agentsession.ConfigEntry{ToolsAdded: tool, Text: &openresponses.TextConfig{Format: openresponses.JSONSchemaFormat("x", schema, false)}})
+	one := appendAt(t, s, c, user("one"))
+	appendAt(t, s, c, agentsession.NewPresentation("by "+fakePassword, []string{one}, openresponses.Items{openresponses.UserText("one")}))
+	comp, err := s.Compact(one, openresponses.UserText("summary"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comp.Request = &agentsession.SummaryRequest{Config: agentsession.Settings{Tools: tool}}
+	appendAt(t, s, c, comp)
+	var got []string
+	for _, f := range redact(t, testProfile(), s, nil).Findings {
+		if f.Kind == FindingMemberName {
+			got = append(got, fmt.Sprintf("%d %s", f.Position, f.At))
+		}
+	}
+	if want := []string{"1 /tools_added/0", "1 /text", "3 /by", "4 /config/tools/0", "4 /config/text", "4 /request/config/tools/0"}; !slices.Equal(got, want) {
+		t.Errorf("findings %v, want %v", got, want)
+	}
 }

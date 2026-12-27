@@ -14,31 +14,24 @@ where it differs.
 
 ### Security
 
-- **What a record says of another session kept its native ID and the
-  original hash of its entry.** The format defines no reference in the data
-  of a custom entry, an outcome's details or a trigger's own members, so
-  the `origins` an agent claimed (`a2a-mcp:reached`), the entry a judge's
-  assessment names (`agentmonitor:assessment`) and the session a message's
-  trigger names were kept as written. The session is now named by its
-  redaction, an entry of this session by the one standing for it, and any
-  other by `[REDACTED entry#<n>]` (counted under `entry`). This is so in
-  every profile.
-- **A plain hash of the original's content stayed in the records of other
-  writers**, where it confirms a guess at what was redacted. Each one known
-  is left out, in every profile: a judge's `view_hash`; the `request_hash`
-  a compaction's `fold` repeats, and those of a failed fold and a blocked
-  request; a run start's `config_base`; the hashes of memories, skills,
-  rules files, server addresses and a Cline sidecar's prefix. The README
-  lists them, and what is kept.
-- **An `agenteval:snapshot` kept the workspace's patch in base64, which no
-  string redactor reads.** Its `data` and `digest` are left out.
-- **A name inside an item was reported only for an `item` entry, and only
-  at the item's top level.** The format keeps such names as written, so one
-  the string redactors would change must be reported: it now is at any
-  depth, as in the data of an event, and in every entry that holds an item
-  (`queued`, `result`, `presentation`, a summary, a pin, the items of a
-  summary's request). `FindingMemberName` blocks publishing unless
-  accepted, so a session holding one is now held.
+- **What a record says of another session, in words the format does not
+  define, kept its native ID and the original hashes**: the `origins` an agent
+  claimed (`a2a-mcp:reached`), a judge's assessment, the session a message's
+  trigger names, an event's data. In every profile the session is now named by
+  its redaction, and an entry of this session by the one standing for it,
+  wherever text holds its hash. Any other SHA-256 in data the format does not
+  define, whoever wrote it, is `[REDACTED hash#<n>]` (counted under `hash`),
+  since one of what the original held confirms a guess at it: a judge's
+  `view_hash`, the `request_hash` a compaction's `fold` repeats, the hashes of
+  memories, skills and rules files.
+- **Text in base64 in such data, as the patch of an `agenteval:snapshot`, was
+  read by no string redactor.** It is now redacted decoded.
+- **A name the format keeps was reported only at the top level of an `item`
+  entry's item.** One the string redactors would change now is at any depth,
+  as in an event's data, in every entry that holds an item, in a tool's
+  parameters and a text format's schema, a config entry's, a checkpoint's and
+  a summary's request's, and in a presentation's `by`. `FindingMemberName`
+  blocks publishing unless accepted, so a session holding one is now held.
 
 ### Changed
 
@@ -52,8 +45,8 @@ where it differs.
   0.15), an item a `presentation` names (since 0.26), a call whose agent's
   words an item's `from_link` ties to it (a `peer`'s since 0.14, any
   callee's since 0.28): the first two leave with it, and the item loses its
-  `from_link` and is reported (`restates-left-out`). Each was refused
-  before.
+  `from_link` and its trigger's `callee`, and is reported
+  (`restates-left-out`). Each was refused before.
 - Dependencies: agentsession's release of format 0.28, up from v0.0.45, so
   a redacted session is now written in that format, which a reader of 0.27
   refuses. An `env` entry's `place` (0.25) is removed whole, whatever the

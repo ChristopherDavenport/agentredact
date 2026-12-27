@@ -214,11 +214,11 @@ const (
 	// written, since the format keeps a header member's name; reported at
 	// position 0.
 	FindingHeaderName FindingKind = "header-member-name"
-	// FindingMemberName: the name of an entry's member the format does
-	// not define, or of a member at any depth of an item the entry holds,
-	// that the string redactors would change, kept as written, since the
-	// format keeps such names; at "" for the entry's member and at the
-	// item, such as "/item" or "/request/items/0", for an item's.
+	// FindingMemberName: a name the string redactors would change, kept as
+	// written, since the format keeps such names: of an entry's member the
+	// format does not define, at ""; of a member at any depth of an item, a
+	// tool or a text format the entry holds, at its place, such as "/item"
+	// or "/request/config/tools/0"; and a presentation's maker, at "/by".
 	FindingMemberName FindingKind = "member-name"
 	// FindingRedactor: what a profile's own redactor reported through
 	// [EntryContext.Report].

@@ -68,8 +68,9 @@ type redaction struct {
 	// probe is f writing nothing down, for asking whether a name would
 	// change.
 	probe func(string) string
-	// claims are what the entry being rewritten names by a word that is no
-	// reference of the format, and what is written for each: claimsIn.
+	// claims are the strings of the entry being rewritten that name a
+	// session or a hash by no reference of the format, and what is written
+	// for each: see claimed.
 	claims map[string]string
 	// images says the profile replaces images ([Images]); mediaType
 	// gives a sidecar blob's media type, when the caller can.
@@ -1017,14 +1018,18 @@ func (r *redaction) fixRefs(e, n agentsession.Entry, parent string, add func(kin
 		}
 		b.Parents = keep
 	}
+	r.calleeLeft(e, triggerOf(e), triggerOf(n))
 	switch v := n.(type) {
 	case *agentsession.ItemEntry:
 		if v.QueuedFrom != "" && r.placed[v.QueuedFrom] != nil && !r.isKept(v.QueuedFrom) {
 			v.QueuedFrom = "" // optional; the entry it names was left out
 		}
 		if v.FromLink != "" && r.placed[v.FromLink] != nil && !r.isKept(v.FromLink) {
-			// Optional, and what stands in a link's place is no link.
+			// Optional: what stands in a link's place is no link.
 			v.FromLink = ""
+			if v.Source != nil {
+				delete(v.Source.Unknown, "callee")
+			}
 			add(FindingRestates, "/from_link", "an item holding the words of an agent whose link was left out: it keeps them, and loses the name of the link")
 		}
 		if r.copiesLeftTrigger(e, v.Source) {

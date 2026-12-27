@@ -76,25 +76,15 @@ func inspect(e agentsession.Entry, pos int, findings *[]Finding, images bool, id
 	return walk(tree, "", "")
 }
 
-// memberNames reports each name the format keeps as written that f
-// would change: of a member of e the format does not define, and of any
-// member, at any depth, of an item e holds, whose names are the payload
-// profile's. The Rewriter leaves both, so a matched name would be written
-// as the original had it, in the data of an event a harness puts in a
-// conversation too; the finding names neither the member nor the match, and
-// there is one for each item.
+// memberNames reports each name the format keeps as written that f would
+// change: of a member of e the format does not define; at any depth, of what
+// the payload profile defines, an item, a tool with the properties its
+// parameters describe, a text format; and who made a presentation. The
+// Rewriter leaves them, so a matched name would be written as the original
+// had it. The finding names neither the member nor the match, and there is
+// one for each place.
 func memberNames(e agentsession.Entry, pos int, f func(string) string) ([]Finding, error) {
 	var out []Finding
-	report := func(at string) {
-		out = append(out, Finding{Kind: FindingMemberName, Position: pos, At: at, Redactor: "redact",
-			Message: "a member's name holds what the string redactors replace, and the format keeps it as written"})
-	}
-	for _, k := range slices.Sorted(maps.Keys(e.Base().Unknown)) {
-		if f(k) != k {
-			report("")
-			break
-		}
-	}
 	var changed func(v any) bool
 	changed = func(v any) bool {
 		switch x := v.(type) {
@@ -109,8 +99,18 @@ func memberNames(e agentsession.Entry, pos int, f func(string) string) ([]Findin
 		}
 		return false
 	}
-	for _, it := range itemsIn(e) {
-		data, err := json.Marshal(it.item)
+	check := func(at string, hit bool) {
+		if hit {
+			out = append(out, Finding{Kind: FindingMemberName, Position: pos, At: at, Redactor: "redact",
+				Message: "a name holds what the string redactors replace, and the format keeps it as written"})
+		}
+	}
+	check("", slices.ContainsFunc(slices.Collect(maps.Keys(e.Base().Unknown)), func(k string) bool { return f(k) != k }))
+	if p, ok := e.(*agentsession.PresentationEntry); ok {
+		check("/by", f(p.By) != p.By)
+	}
+	for _, h := range payloadIn(e) {
+		data, err := json.Marshal(h.value)
 		if err != nil {
 			return nil, err
 		}
@@ -118,45 +118,56 @@ func memberNames(e agentsession.Entry, pos int, f func(string) string) ([]Findin
 		if err != nil {
 			return nil, err
 		}
-		if changed(tree) {
-			report(it.at)
-		}
+		check(h.at, changed(tree))
 	}
 	return out, nil
 }
 
-// heldItem is an item an entry holds, and its pointer in it.
-type heldItem struct {
-	at   string
-	item openresponses.Item
+// payload is a value of the payload profile an entry holds, and its pointer.
+type payload struct {
+	at    string
+	value any
 }
 
-// itemsIn returns every item e holds in a member the format gives an item.
-func itemsIn(e agentsession.Entry) []heldItem {
-	list := func(at string, items openresponses.Items) []heldItem {
-		out := make([]heldItem, len(items))
-		for i, it := range items {
-			out[i] = heldItem{at + "/" + strconv.Itoa(i), it}
+// payloadIn returns every item, tool and text format e holds.
+func payloadIn(e agentsession.Entry) []payload {
+	var out []payload
+	settings := func(at, tools string, s agentsession.Settings) {
+		for i, t := range s.Tools {
+			out = append(out, payload{at + tools + "/" + strconv.Itoa(i), t})
 		}
-		return out
+		out = append(out, payload{at + "/text", s.Text})
+	}
+	items := func(at string, items openresponses.Items) {
+		for i, it := range items {
+			out = append(out, payload{at + "/" + strconv.Itoa(i), it})
+		}
 	}
 	switch v := e.(type) {
 	case *agentsession.ItemEntry:
-		return []heldItem{{"/item", v.Item}}
+		out = append(out, payload{"/item", v.Item})
 	case *agentsession.QueuedEntry:
-		return []heldItem{{"/item", v.Item}}
+		out = append(out, payload{"/item", v.Item})
 	case *agentsession.ResultEntry:
-		return []heldItem{{"/item", v.Item}}
-	case *agentsession.BranchSummaryEntry:
-		return []heldItem{{"/summary", v.Summary}}
-	case *agentsession.CompactionEntry:
-		out := append([]heldItem{{"/summary", v.Summary}}, list("/pinned", v.Pinned)...)
-		if v.Request != nil {
-			out = append(out, list("/request/items", v.Request.Items)...)
-		}
-		return out
+		out = append(out, payload{"/item", v.Item})
 	case *agentsession.PresentationEntry:
-		return list("/items", v.Items)
+		items("/items", v.Items)
+	case *agentsession.BranchSummaryEntry:
+		out = append(out, payload{"/summary", v.Summary})
+	case *agentsession.ConfigEntry:
+		s := agentsession.Settings{Tools: v.ToolsAdded}
+		if v.Text != nil {
+			s.Text = *v.Text
+		}
+		settings("", "/tools_added", s)
+	case *agentsession.CompactionEntry:
+		out = append(out, payload{"/summary", v.Summary})
+		items("/pinned", v.Pinned)
+		settings("/config", "/tools", v.Config)
+		if v.Request != nil {
+			items("/request/items", v.Request.Items)
+			settings("/request/config", "/tools", v.Request.Config)
+		}
 	}
-	return nil
+	return out
 }

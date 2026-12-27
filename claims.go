@@ -1,126 +1,163 @@
 package agentredact
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/ChristopherDavenport/agentsession"
 )
 
-// claimsIn returns what is to be written for each string of the entry e
-// that names a session or an entry by a word that is no reference of the
-// format, "" for a placeholder: RFC 0001 has the data of a custom entry, an
-// outcome's details and a trigger's own members be text, so nothing else
-// re-points what a record says of another session, and the native ID and
-// the original entry's hash it names would stay, the one leading back to a
-// harness's own logs and the other confirming a guess at what was redacted
-// (What a kept hash reveals). They are:
+// A record says of a session and an entry more than the format's references
+// do, in words of its writer that the format calls text: the origins an agent
+// claimed for its words, a judge's account of what it judged, the caller a
+// trigger names, an event's data. As written, they keep a native session ID,
+// which leads back to a harness's own logs, and the original's hashes, which
+// confirm a guess at what was redacted (RFC 0001, What a kept hash reveals).
+// So, in every profile and by whole strings:
 //
-//   - in data, an object holding a session beside an entry or a call, as
-//     the origins of an a2a-mcp:reached record and an
-//     agentmonitor:assessment do: the session is named by its redaction,
-//     as every reference to a session is, and the entry as below;
-//   - in data, and in a member of the entry the format does not define,
-//     anywhere, the hash of an entry of this session, named by the entry
-//     standing for it;
-//   - the session a trigger names, as the message of another agent does.
+//   - the hash of an entry of this session, wherever text holds it, is that
+//     of the entry standing for it;
+//   - the session beside an entry or a call in any object, and the one a
+//     trigger names, are named by their redaction, as every reference is;
+//   - the hash of an entry left out, of another session's beside its session,
+//     and in data the format does not define any hash that is not an entry's
+//     of this session, whoever wrote it, are "[REDACTED hash#<n>]". A digest in
+//     an item can be content, and is kept;
+//   - text that data the format does not define holds in base64, as a patch,
+//     goes through the string redactors decoded.
 //
-// The entry of another session, and one left out, are a placeholder,
-// "[REDACTED entry#<n>]": which entry stands for it in that session's
-// redaction depends on what the store holds, and what is written never
-// does.
-//
-// It is taken by whole strings of this entry alone, and not wherever text
-// holds the name, since another party may have claimed it, and a session
-// named "a" would else be replaced throughout.
-func (r *redaction) claimsIn(e agentsession.Entry) (map[string]string, error) {
-	var data json.RawMessage
-	var trigger *agentsession.Trigger
-	switch v := e.(type) {
-	case *agentsession.CustomEntry:
-		data = v.Data
-	case *agentsession.OutcomeEntry:
-		data = v.Details
-	case *agentsession.ItemEntry:
-		trigger = v.Source
-	case *agentsession.QueuedEntry:
-		trigger = v.Trigger
-	case *agentsession.RunEntry:
-		trigger = v.Trigger
+// A session is taken for the one entry that names it, since another party may
+// have claimed it, and one named "a" would else be replaced throughout.
+
+// hashShape matches a hash as this format's writers write one.
+var hashShape = regexp.MustCompile(`^(?:sha256:)?[0-9a-f]{64}$`)
+
+// claimed is the [StringRedactor] of the strings above.
+func (r *redaction) claimed(s string, ph *Placeholders) string {
+	to, claim := r.claims[s]
+	bare := strings.TrimPrefix(s, "sha256:")
+	if hashShape.MatchString(s) {
+		if pl := r.placed["sha256:"+bare]; pl != nil && pl.fate == kept {
+			return strings.TrimSuffix(s, bare) + strings.TrimPrefix(pl.last, "sha256:")
+		} else if pl != nil {
+			to, claim = "", true
+		}
 	}
-	out := map[string]string{}
+	switch {
+	case !claim:
+		return s
+	case to == "":
+		return ph.For("hash", bare)
+	}
+	return to
+}
+
+// claimEntry collects in r.claims what the entry e claims, for the rewrite of
+// its strings.
+func (r *redaction) claimEntry(e agentsession.Entry) error {
+	raw, err := agentsession.MarshalEntry(e)
+	if err != nil {
+		return err
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return err
+	}
+	return r.claim(members, func(k string) bool {
+		switch e.(type) {
+		case *agentsession.UnknownEntry:
+			return !envelopeMember[k]
+		case *agentsession.CustomEntry:
+			return k == "data" || e.Base().Unknown[k] != nil
+		case *agentsession.OutcomeEntry:
+			return k == "details" || e.Base().Unknown[k] != nil
+		}
+		return e.Base().Unknown[k] != nil
+	})
+}
+
+// claim collects what members claim; data says which the format does not
+// define.
+func (r *redaction) claim(members map[string]json.RawMessage, data func(member string) bool) error {
+	r.claims = map[string]string{}
 	session := func(v any) {
 		if id, _ := v.(string); id != "" {
-			out[id], _ = r.session(id) // always mapped
+			r.claims[id], _ = r.session(id) // always mapped
 		}
 	}
-	if trigger != nil && len(trigger.Unknown["session"]) > 0 {
-		v, err := decodeTree(trigger.Unknown["session"])
-		if err != nil {
-			return nil, err
-		}
-		session(v)
-	}
-	own := func(s string) {
-		if !agentsession.ValidHash(s) || r.placed[s] == nil {
-			return
-		}
-		out[s] = ""
-		if r.isKept(s) {
-			out[s] = r.placed[s].last
-		}
-	}
-	var walk func(v any)
-	walk = func(v any) {
+	var walk func(v any, data bool)
+	walk = func(v any, data bool) {
 		switch x := v.(type) {
 		case string:
-			own(x)
+			if !data {
+				return
+			}
+			if hashShape.MatchString(x) {
+				r.claims[x] = ""
+			} else if text, err := base64.StdEncoding.DecodeString(x); err == nil && len(text) >= 24 && isText(text) {
+				if now := r.f(string(text)); now != string(text) {
+					r.claims[x] = base64.StdEncoding.EncodeToString([]byte(now))
+				}
+			}
 		case []any:
 			for _, c := range x {
-				walk(c)
+				walk(c, data)
 			}
 		case map[string]any:
 			entry, named := x["entry"].(string)
-			_, called := x["call"].(string)
-			if named || called {
+			if _, called := x["call"].(string); named || called {
 				session(x["session"])
-			}
-			if agentsession.ValidHash(entry) {
-				out[entry] = ""
+				if hashShape.MatchString(entry) {
+					r.claims[entry] = ""
+				}
 			}
 			for _, k := range sortedMembers(x) {
-				own(k)
-				walk(x[k])
+				walk(k, data)
+				walk(x[k], data)
 			}
 		}
 	}
-	raws := []json.RawMessage{data}
-	for _, k := range slices.Sorted(maps.Keys(e.Base().Unknown)) {
-		raws = append(raws, e.Base().Unknown[k])
-	}
-	for _, raw := range raws {
-		if len(raw) == 0 {
-			continue
-		}
-		tree, err := decodeTree(raw)
+	for _, k := range slices.Sorted(maps.Keys(members)) {
+		v, err := decodeTree(members[k])
 		if err != nil {
-			return nil, err
+			return err
 		}
-		walk(tree)
+		if t, ok := v.(map[string]any); ok && (k == "source" || k == "trigger") {
+			session(t["session"])
+		}
+		walk(v, data(k))
 	}
-	return out, nil
+	return nil
 }
 
-// claimed replaces a string that is wholly one of the entry's claims
-// ([redaction.claimsIn]).
-func (r *redaction) claimed(s string, ph *Placeholders) string {
-	switch to, ok := r.claims[s]; {
-	case !ok:
-		return s
-	case to == "":
-		return ph.For("entry", s)
-	default:
-		return to
+// calleeLeft removes from t, the rewritten copy of was, the trigger of the
+// original's entry e, the callee it names by url and task when the link to it
+// was left out.
+func (r *redaction) calleeLeft(e agentsession.Entry, was, t *agentsession.Trigger) {
+	var of struct{ URL, Task string }
+	if !r.leftOut || was == nil || t == nil || json.Unmarshal(was.Unknown["callee"], &of) != nil {
+		return
 	}
+	for _, p := range r.original.Path(e.Base().ID) {
+		if l, ok := p.(*agentsession.LinkEntry); ok && !r.isKept(l.ID) && l.URL == of.URL && l.Task == of.Task {
+			delete(t.Unknown, "callee")
+		}
+	}
+}
+
+// triggerOf is the trigger e carries, or nil.
+func triggerOf(e agentsession.Entry) *agentsession.Trigger {
+	switch v := e.(type) {
+	case *agentsession.ItemEntry:
+		return v.Source
+	case *agentsession.QueuedEntry:
+		return v.Trigger
+	case *agentsession.RunEntry:
+		return v.Trigger
+	}
+	return nil
 }

@@ -285,17 +285,13 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // extension entry, reaches p's string redactors through the Rewriter
 // and is renamed, as RFC 0001 0.14 has it.
 //
-// A session or an entry named there by a word of the writer's own is no
-// reference of the format, and is not kept either: the session beside an
-// entry or a call in the data of a custom entry or the details of an
-// outcome, such as the origin an agent claimed for its words, and the
-// session a trigger names, are named by their redaction; the hash of an
-// entry of this session there is that of the entry standing for it; and
-// that of another session's entry, or of one left out, is
-// "[REDACTED entry#<n>]". The plain hashes of the original's content that
-// records of known writers hold, such as a judge's of what it was shown, are
-// left out of the data of a custom entry, an entry's own members and the
-// header's.
+// A session or an entry named by a word of the writer's own is no reference
+// of the format, and is not kept either: the hash of an entry of this session
+// that is a whole string of text is that of the entry standing for it; the
+// session beside an entry or a call, such as the origin an agent claimed for
+// its words, and the one a trigger names, are named by their redaction; and
+// every other hash in data the format does not define, and in such a claim, is
+// "[REDACTED hash#<n>]". Text such data holds in base64 is redacted decoded.
 //
 // An original that is a fork, one with a base, is redacted without a
 // base unless an origin is given: its prefix is redacted into entries of
@@ -568,8 +564,7 @@ func (r *redaction) walk(upto int, check bool) error {
 		// What the entry's strings number is taken back when it is left
 		// out, so the numbers kept tell nothing of what was dropped.
 		saved := r.ph.clone()
-		var err error
-		if r.claims, err = r.claimsIn(e); err != nil {
+		if err := r.claimEntry(e); err != nil {
 			return entryErr(r.origID, pos, e, err)
 		}
 		body, err := r.rw.Rewrite(e)
@@ -594,9 +589,6 @@ func (r *redaction) walk(upto int, check bool) error {
 			continue
 		}
 		if err := writeUnmet(body, unmet); err != nil {
-			return entryErr(r.origID, pos, e, err)
-		}
-		if err := leaveOutHashes(body); err != nil {
 			return entryErr(r.origID, pos, e, err)
 		}
 		if err := r.entry(pos, e, body); err != nil {
@@ -672,6 +664,10 @@ func writeUnmet(body agentsession.Entry, unmet []agentsession.UnmetPart) error {
 // keeps that must be reported. It is computed on every call, resumed or
 // not, before any entry, so the placeholders are numbered alike.
 func (r *redaction) header() (agentsession.Header, []Finding, error) {
+	if err := r.claim(r.original.Header().Extra, func(string) bool { return true }); err != nil {
+		return agentsession.Header{}, nil, err
+	}
+	defer func() { r.claims = nil }()
 	h, err := redactedHeader(r.p, r.original.Header(), r.names, r.f, r.remap(nil))
 	if err != nil {
 		return agentsession.Header{}, nil, err
@@ -736,9 +732,6 @@ func redactedHeader(p Profile, h agentsession.Header, names *agentsession.Redact
 	n, err := agentsession.RewriteHeaderStrings(src, f)
 	if err != nil {
 		return agentsession.Header{}, quietRewriteErr(err)
-	}
-	if err := leaveOutMemberHashes(n.Extra); err != nil {
-		return agentsession.Header{}, err
 	}
 	n.Format, n.Base = "", ""
 	n.Records = append([]string(nil), h.Records...)
