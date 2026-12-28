@@ -149,8 +149,9 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // request_hash its request rebuilds to in the redacted session
 // ([agentsession.Session.SetRequestHash]), unless its request_hash did
 // not verify in the original, or it had none, when it gets none, so the
-// redaction never certifies a request the original could not. Then it
-// is committed.
+// redaction never certifies a request the original could not; so is the
+// request a compaction records of its summary
+// ([agentsession.Session.SummaryHashFor]). Then it is committed.
 //
 // # Leaving entries out
 //
@@ -178,7 +179,8 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // placeholder when one stands in its place. Otherwise: a label or an
 // outcome naming it is left out too, as RFC 0001's "names that or is
 // removed" has it, a leaf label included; a judged_by link loses its
-// target; a parents element, a queued_from and an omit item are removed;
+// target; a parents element, a queued_from, a from_link and an entry an omit
+// lists are removed;
 // a branch summary's from and the parent of an entry name the nearest
 // entry kept above it; and a member that must name an entry with
 // nothing there is refused with [ErrNoPlace]. An omit naming an item
@@ -189,7 +191,7 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // with nothing in its place):
 //
 //   - a call: its function_call item, and after it every
-//     function_call_output, dispatch and decision bound to it, every
+//     function_call_output, result, dispatch and decision bound to it, every
 //     subsession or peer link with its call_id, cancel notices among
 //     them, and every custom entry with its call_id;
 //   - a run: its start and the end that closes it on the path;
@@ -200,8 +202,11 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 //     out the response, and leaving out some keeps it, enveloping the
 //     rest.
 //
+// A presentation, what was sent in place of the items it names, leaves with
+// any one of them, since it was made from them all.
+//
 // Leaving out a group's member while its head is kept is refused, since
-// the head was already written when the member is met: an output,
+// the head was already written when the member is met: an output, result,
 // dispatch, decision or link of a kept call ([ErrSplitsCall]), an item
 // drained from a kept queued input ([ErrSplitsQueued]), a response whose
 // items are kept ([ErrSplitsResponse]), a run end whose start is kept
@@ -221,8 +226,11 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // and, when the original's run verified, gets the pending list and,
 // unless it was error or interrupted, the reason its redacted segment
 // reads; a compaction's pinned item whose item entries were all left out
-// leaves with them; an omit list loses the IDs left out, and an omit
-// that only added them is dropped; a compaction's first_kept left out
+// leaves with them; the lists of an omit, a config entry's, a
+// checkpoint's or that of a summary's request, lose the IDs left out, and
+// an omit that only added them is dropped; its images' before names the
+// first entry standing for one from it on, and the images leave when there
+// is none; a compaction's first_kept left out
 // names the first entry standing for one from it to the compaction, or,
 // when every one was left out with nothing in its place, the entry in
 // its place when that adds nothing to the context, and is otherwise
@@ -241,7 +249,8 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // compaction whose summary, or server-side compaction item, covers
 // entries left out before first_kept, a kept entry converging one left
 // out (its parents), a pinned item matching no entry while entries
-// before first_kept were left out, and an item's source or a run
+// before first_kept were left out, an item an agent's link brought in,
+// whose from_link is removed with the link, and an item's source or a run
 // start's trigger copying the trigger of a queued input left out.
 // Leaving out an env entry can make a later one read as a substitution,
 // or stop one reading so.
@@ -275,6 +284,15 @@ var ErrUnmappedRef = errors.New("agentredact: a reference into a session redacte
 // details, a decision's args, a member the format does not define or an
 // extension entry, reaches p's string redactors through the Rewriter
 // and is renamed, as RFC 0001 0.14 has it.
+//
+// A session or an entry named by a word of the writer's own is no reference
+// of the format, and is not kept either: the hash of an entry of this session
+// anywhere in text is that of the entry standing for it; the session beside an
+// entry or a call, such as the origin an agent claimed for its words, and the
+// one a trigger names, are named by their redaction; and every other hash in
+// data the format does not define, in such a claim, and in any text of a
+// session with a parent that no call started, as a judge's, is
+// "[REDACTED hash#<n>]". What such data holds encoded is redacted decoded.
 //
 // An original that is a fork, one with a base, is redacted without a
 // base unless an origin is given: its prefix is redacted into entries of
@@ -473,10 +491,16 @@ func newRedaction(p Profile, key Key, original *agentsession.Session, along Alon
 	// before the profile's own rules; the user's identity values, as far
 	// as the original has named them, after.
 	ids := Plain(names.ReplaceIDs(agentsession.SessionIDsNamed(original)))
-	chain := Chain(append(append([]StringRedactor{ids, blobsInText}, p.Strings...), func(s string, ph *Placeholders) string {
+	chain := Chain(append(append([]StringRedactor{r.claimed, ids, blobsInText}, p.Strings...), func(s string, ph *Placeholders) string {
 		return r.idents.replace(s, ph)
 	})...)
-	r.f = func(s string) string { return chain(s, r.ph) }
+	r.f = func(s string) string {
+		// Before the chain, which keeps a data URL's payload from the rules.
+		if to, ok := r.claims[s]; ok {
+			s = to
+		}
+		return chain(s, r.ph)
+	}
 	// probe is the same rules writing nothing down: no number taken, no
 	// count, for asking whether a name would change.
 	r.probe = func(s string) string { return chain(s, nil) }
@@ -547,7 +571,11 @@ func (r *redaction) walk(upto int, check bool) error {
 		// What the entry's strings number is taken back when it is left
 		// out, so the numbers kept tell nothing of what was dropped.
 		saved := r.ph.clone()
+		if err := r.claimEntry(e); err != nil {
+			return entryErr(r.origID, pos, e, err)
+		}
 		body, err := r.rw.Rewrite(e)
+		r.claims = nil
 		if err != nil {
 			return entryErr(r.origID, pos, e, quietRewriteErr(err))
 		}
@@ -643,6 +671,10 @@ func writeUnmet(body agentsession.Entry, unmet []agentsession.UnmetPart) error {
 // keeps that must be reported. It is computed on every call, resumed or
 // not, before any entry, so the placeholders are numbered alike.
 func (r *redaction) header() (agentsession.Header, []Finding, error) {
+	if err := r.claim(r.original.Header().Extra, func(string) bool { return true }); err != nil {
+		return agentsession.Header{}, nil, err
+	}
+	defer func() { r.claims = nil }()
 	h, err := redactedHeader(r.p, r.original.Header(), r.names, r.f, r.remap(nil))
 	if err != nil {
 		return agentsession.Header{}, nil, err

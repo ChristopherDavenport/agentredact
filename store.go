@@ -206,7 +206,7 @@ func (r SessionReport) Publishable() bool {
 		return false
 	}
 	for _, f := range r.Findings {
-		if !r.accept[f.Kind] {
+		if !r.accept[f.Kind] && f.Kind != FindingEncodedData {
 			return false
 		}
 	}

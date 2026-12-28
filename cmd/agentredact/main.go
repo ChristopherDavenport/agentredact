@@ -18,7 +18,7 @@
 // state) and runs the profile's rules over the documents once more,
 // then writes a local dataset directory; nothing is uploaded.
 //
-// The profile is the built-in one, named by -profile (default@3): the
+// The profile is the built-in one, named by -profile (default@4): the
 // home directory, the default secret patterns and the Claude Code
 // identity members, the environment blanked, images replaced and text
 // blobs redacted, with a rules file's rules added by -rules. A changed
@@ -64,7 +64,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		storeDir  = fs.String("store", "", "the store of originals: a jsonl store directory")
 		casStore  = fs.Bool("cas", false, "the stores are cas stores")
 		keyFile   = fs.String("key", "", "the redaction key file of the store of originals")
-		profile   = fs.String("profile", "default@3", "the profile's name and version")
+		profile   = fs.String("profile", "default@4", "the profile's name and version")
 		home      = fs.String("home", "", "the home directory to shorten to ~ (default: $HOME)")
 		rules     = fs.String("rules", "", "a rules file in git-filter-repo's --replace-text form")
 		accept    = fs.String("accept", "", "finding kinds a publishable redaction may hold, comma-separated")
@@ -116,21 +116,20 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	for _, k := range split(*accept) {
 		kinds = append(kinds, agentredact.FindingKind(k))
 	}
-	rep, err := agentredact.RedactStore(ctx, st, p, key, agentredact.StoreOptions{AcceptFindings: kinds})
+	rep, passErr := agentredact.RedactStore(ctx, st, p, key, agentredact.StoreOptions{AcceptFindings: kinds})
 	if rep == nil {
-		return err
+		return passErr
 	}
+	// A session the pass failed stops no other: what follows leaves it out,
+	// and the error is returned at the end.
 	switch args[0] {
 	case "redact":
 		pub := rep.Public(key)
 		for _, s := range pub.Sessions {
 			fmt.Fprintf(out, "%s created=%v written=%d publishable=%v findings=%d err=%v\n", s.Redaction, s.Created, s.Written, s.Publishable(), len(s.Findings), s.Err)
 		}
-		return err
+		return passErr
 	case "scan":
-		if err != nil {
-			return err
-		}
 		br, _ := st.(agentsession.BlobReader)
 		failed := 0
 		for _, s := range rep.Sessions {
@@ -158,13 +157,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintf(out, "%s pass=%v findings=%d\n", s.Redaction, res.Pass(), len(res.Findings))
 		}
 		if failed > 0 {
-			return fmt.Errorf("scan: %d sessions hold findings", failed)
+			return errors.Join(passErr, fmt.Errorf("scan: %d sessions hold findings", failed))
 		}
-		return nil
+		return passErr
 	case "export":
-		if err != nil {
-			return err
-		}
 		if *manifestF == "" || *outDir == "" {
 			return errors.New("export: -manifest and -out are required")
 		}
@@ -184,11 +180,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "exported %d sessions to %s\n", len(m.Entries), *outDir)
-		return nil
+		return passErr
 	case "publish":
-		if err != nil {
-			return err
-		}
 		if *to == "" {
 			return errors.New("publish: -to is required")
 		}
@@ -214,7 +207,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 				err = errors.Join(err, merr)
 			}
 		}
-		return err
+		return errors.Join(passErr, err)
 	}
 	return errors.New(usage)
 }

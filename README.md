@@ -5,7 +5,7 @@ Redaction and publishing for agent sessions, built on
 agentredact writes a redacted copy of each session in a store and
 decides which of those copies may leave it.
 
-A redacted session, in agentsession's format 0.21, is a session of its
+A redacted session, in agentsession's format 0.28, is a session of its
 own made from an original:
 
 - every entry the redaction writes carries `redacted`, the positions
@@ -34,7 +34,7 @@ URL encoding or image bytes are not found by the redactors.
 
 ```go
 p := agentredact.Profile{
-	Name: "default@3",
+	Name: "default@4",
 	Strings: []agentredact.StringRedactor{
 		agentredact.Secrets(apiKey),
 		agentredact.HomePaths(home),
@@ -138,6 +138,13 @@ then leads to no published redaction.
 A profile names one set of rules; change the rules and bump the
 version, or two redactions end up mixed in one session.
 
+A store redacted under `default@3` keeps other sessions' native IDs and the
+hashes named below in the clear until it is redacted again and the old
+redactions are removed: run `agentredact redact`, `scan` and `publish`, which
+write new ones under `default@4`, then delete every session whose header has
+`"profile":"default@3"` in `redacted_from` (`Store.Delete`, and `Store.Sweep`
+in a cas store), in the private store and in the published one.
+
 ### Home directories, session IDs and identity values
 
 - `HomePaths(home)` shortens a path under home to `~`, home bounded on
@@ -192,7 +199,7 @@ changes what a profile writes, so it takes a new version.
 `Result.Counts` and `SessionReport.Counts` say how many replacements
 each kind of string redactor made in the whole redaction, recounted on
 every run: `secret`, each pattern's name, `email`, `ipv4`, `ipv6`,
-`phone`, `identity`, `home`, `rules`. A count, never a value: what a
+`phone`, `identity`, `hash`, `data`, `home`, `rules`. A count, never a value: what a
 dataset card needs to say how the data was cleaned. A redactor of your
 own counts through `Placeholders.For` or `Placeholders.Count`.
 
@@ -217,6 +224,61 @@ not numbered.
 `ParseRules` reads a rules file in git-filter-repo's `--replace-text`
 form (`literal==>replacement`, `regex:pattern==>replacement`,
 `glob:pattern==>replacement`, a bare line for `***REMOVED***`).
+
+### What a record says of another session
+
+The members the format has name a session or an entry (a `parents` element,
+`copied_from`, the `session` of a link without a `url`) are references, and
+are re-pointed. The rest is text to it: an origin an agent claimed, a judge's
+account of what it judged, the caller a trigger names, an event's data. Every
+redaction reads these, whatever the profile:
+
+- **The hash of an entry of this session**, a fork's prefix included,
+  `sha256:` and 64 hex or the 64 alone, becomes that of the entry standing for
+  it wherever it stands in a string, and `[REDACTED hash#<n>]` when that was
+  left out.
+- **A session** beside an `entry` or a `call`, and the one a trigger names,
+  becomes the ID of its redaction, held or not.
+- **Any other such hash** in data the format does not define becomes
+  `[REDACTED hash#<n>]` too: a kept hash of what the original held confirms a
+  guess at it. That data is a custom entry's `data`, an outcome's `details` and
+  the members of an entry or the header the format does not define.
+- **In a session that may be about another**, one with a `parent_session` and
+  no `spawned_by`, every other such hash in any text does as well, a digest a
+  tool printed among them. A judge's session quotes the entries it judged, and
+  nothing in its header says that it is a judge's; so a fork's and a continued
+  session's own entries are read this way too.
+- **What such data holds in base64**, either alphabet, padded or not, in pieces
+  of 20 characters or longer, in an armoured block or after a `;base64,`, and
+  up to three levels deep, is redacted decoded and encoded again in one piece,
+  under a profile with `Strings` or `Identity`. What decodes to no text
+  (compressed, UTF-16, Latin-1, a NUL, binary) cannot be read: from 64
+  characters on it is `[REDACTED data#<n>]` whole, an `encoded-data` finding
+  that holds nothing. Hex stays, and so does what lacks an upper case letter,
+  a lower case one or a digit, as most paths and names do.
+
+What is written depends on the session alone, never on which others a store
+holds or when they came. What this does not reach:
+
+- in a session with no parent, or one a call started, a hash in the text of an
+  item that is no entry of its own is content, and kept: **it can be the hash
+  of an entry of another session**, as where a person pasted one;
+- another shape of hash: uppercase, 40 hex (SHA-1, a git revision), SHA-512,
+  `sha256-…`, a digest in base64, a cut one;
+- encoded text in an item or a tool's output, inside a longer text or after a
+  prefix that is no data URL's (`patch:…`), with a first piece under 20
+  characters, more than three levels deep, or in another encoding (hex, URL
+  encoding, base32); and what decodes to no text in under 64 characters. **A
+  profile with neither `Strings` nor `Identity` decodes nothing.**
+
+A callee in another system is that system's to name: the `session`, `url`,
+`task` and `context` of a link with a `url`, and the `callee` of a trigger,
+are text, which the profile's rules reach and which is otherwise kept, as are
+call IDs. Where that system is one of yours, a kept `session` is a native ID,
+and whoever holds that harness's logs can tie this redaction to it: name such
+IDs, or the agents called, in the profile's rules. A judge's own session holds
+what the judge was shown of the session it judged: a structural redactor that
+leaves entries out of the one leaves the copy in the other, so choose both.
 
 ### Leaving entries out
 
@@ -253,7 +315,8 @@ p.Sessions = []agentredact.SessionRedactor{agentredact.KeepLeafPath()}
   entries to leave out, whole branches only.
 
 What is left out never breaks the format. A call leaves with its
-output, dispatches, decisions and links; a queued input with the items
+output, result, dispatches, decisions and links; a presentation with any
+item it was sent in place of; a queued input with the items
 drained from it, since it holds the input verbatim; a response with its
 items, when every one of them is left out; a run's end with its start.
 Leaving out a member of such a group while its head is kept, a config
@@ -275,7 +338,8 @@ conversation cannot be kept in place, and the redaction is refused.
 Where leaving out changes a kept entry, `Redact` carries it through. A
 reference names the entry's block placeholder; with none, a label or
 outcome naming it is left out too, and a `judged_by` target, a
-`parents` element, a `queued_from` or an omit item is removed. A run
+`parents` element, a `queued_from`, a `from_link` or an entry an omit
+lists is removed, in the omit of a summary's request too. A run
 end's pending list and reason follow its redacted segment, a pinned
 item leaves with its entry, and an omit list loses what was left out.
 
@@ -289,6 +353,9 @@ changing requests. `Redact` keeps them and reports each in
   item, covers entries left out before its `first_kept`;
 - an entry converging a branch left out: what it merged is in its own
   payload;
+- an item an agent's link brought in, when the link is left out with its
+  call: it keeps the agent's words, and loses its `from_link` and its
+  trigger's `callee`;
 - an item's `source` or a run start's `trigger` copying the trigger of
   a queued input left out.
 
@@ -355,7 +422,8 @@ originals, and takes their dependencies with them.
 The string redactors match text as it is written. They do not find:
 
 - a secret encoded in base64, such as one inside a basic-auth header,
-  a JWT payload or a base64 blob a tool printed;
+  a JWT payload or a base64 blob a tool printed, but where it is a string of
+  data the format does not define (above);
 - a secret in URL encoding (`%2F`, `+` for a space) or any other
   escaping the session holds as text;
 - anything in an image's bytes: inline media reaches a redactor as its
@@ -381,7 +449,11 @@ Rewriter and is renamed (RFC 0001 0.14). Two names a redaction makes
 one are refused (`agentsession.ErrKeyCollision`), with a message naming
 neither. The names of the header's own members are the format's and
 are kept as written, their values rewritten; one the string redactors
-would change is reported (`FindingHeaderName`).
+would change is reported (`FindingHeaderName`). So, as `FindingMemberName`,
+are the names of an entry's own members, the names at any depth inside an
+item, a tool (the properties its `parameters` describe) and a text format,
+wherever an entry holds one, a summary's request included, and a
+presentation's `by`, which the format keeps as the name of a program.
 
 ### Kept as written
 

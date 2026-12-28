@@ -206,18 +206,25 @@ const (
 	FindingExtension FindingKind = "extension-entry"
 	// FindingRestates: what restates entries left out without naming
 	// them: a branch or compaction summary, a converging entry, a pinned
-	// item, a trigger copied from a queued input left out.
+	// item, the words of an agent whose link was left out, a trigger copied
+	// from a queued input left out.
 	FindingRestates FindingKind = "restates-left-out"
 	// FindingHeaderName: a member of the header the format does not
 	// define whose name the string redactors would change, kept as
 	// written, since the format keeps a header member's name; reported at
 	// position 0.
 	FindingHeaderName FindingKind = "header-member-name"
-	// FindingMemberName: the name of an entry's member the format does
-	// not define, or of an item's own member, that the string redactors
-	// would change, kept as written, since the format keeps such names;
-	// at "" for the entry's member and "/item" for the item's.
+	// FindingMemberName: a name the string redactors would change, kept as
+	// written, since the format keeps such names: of an entry's member the
+	// format does not define, at ""; of a member at any depth of an item, a
+	// tool or a text format the entry holds, at its place, such as "/item"
+	// or "/request/config/tools/0"; and a presentation's maker, at "/by".
 	FindingMemberName FindingKind = "member-name"
+	// FindingEncodedData: data the format does not define that was encoded as
+	// something other than text, compressed or binary, removed whole since no
+	// redactor could read it. It keeps nothing, and holds no session
+	// ([SessionReport.Publishable]).
+	FindingEncodedData FindingKind = "encoded-data"
 	// FindingRedactor: what a profile's own redactor reported through
 	// [EntryContext.Report].
 	FindingRedactor FindingKind = "redactor"

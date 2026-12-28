@@ -10,13 +10,13 @@ go 1.25.0
 require (
 	github.com/ChristopherDavenport/agentredact v0.0.8
 	github.com/ChristopherDavenport/agentredact/secrets v0.0.8 // indirect
-	github.com/ChristopherDavenport/agentsession v0.0.45
+	github.com/ChristopherDavenport/agentsession v0.0.49
 )
 
 require github.com/ChristopherDavenport/openresponses v0.0.23
 
 require (
-	github.com/ChristopherDavenport/agentpolicy v0.0.22 // indirect
+	github.com/ChristopherDavenport/agentpolicy v0.0.23 // indirect
 	github.com/ChristopherDavenport/agenttool v0.0.36 // indirect
 	github.com/ChristopherDavenport/agentturn v0.0.49 // indirect
 )

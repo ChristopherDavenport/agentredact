@@ -78,8 +78,9 @@ needs a step in `.github/workflows/ci.yml` or it never runs in CI.
 - **Every redacted response gets `Session.SetRequestHash`** just before
   it is committed, in the redacted session; a response made from one
   whose `request_hash` did not verify in the original has it cleared
-  first. A redacted session hashes independently and verifies like any
-  other; tests assert it.
+  first. The request a compaction records of its summary is held to the
+  same with `Session.SummaryHashFor`. A redacted session hashes
+  independently and verifies like any other; tests assert it.
 - **A profile names one set of rules.** Changing a redactor's output
   under an existing profile mixes two redactions in one session; bump
   the profile.

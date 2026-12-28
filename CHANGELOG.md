@@ -5,6 +5,72 @@ All user-visible changes to this library. The format follows
 uses [Semantic Versioning](https://semver.org/); before v1.0.0 minor
 versions may break the API.
 
+## Unreleased
+
+What a redaction writes changes for the sessions named below, so give a
+profile a new version; the command's default profile is now `default@4`.
+A redaction written under an old version resumes with `ErrResumeDiverged`
+where it differs.
+
+### Security
+
+- **What a record says of another session, in words the format does not
+  define, kept its native ID and the original hashes**: the `origins` an agent
+  claimed (`a2a-mcp:reached`), a judge's assessment and the view and answer in
+  its own session, the session a message's trigger names, an event's data. In
+  every profile the session is now named by its redaction, and the hash of an
+  entry of this session, wherever it stands in a string, is that of the entry
+  standing for it, or `[REDACTED hash#<n>]` (counted under `hash`) for one left
+  out. So is any other SHA-256 in data the format does not define, whoever
+  wrote it, since one of what the original held confirms a guess at it: a
+  judge's `view_hash`, the `request_hash` a compaction's `fold` repeats, the
+  hashes of memories, skills and rules files; and, in a session with a parent
+  that no call started, as a judge's, any in any text, a digest that is
+  content among them.
+- **Text in base64 in such data, as the patch of an `agenteval:snapshot`, was
+  read by no string redactor.** It is now redacted decoded, in either
+  alphabet, wrapped or nested. What decodes to no text is removed whole
+  (`[REDACTED data#<n>]`), with the new `FindingEncodedData`, which holds
+  nothing; hex, and most paths and names, stay.
+- **A name the format keeps was reported only at the top level of an `item`
+  entry's item.** One the string redactors would change now is at any depth,
+  as in an event's data, in every entry that holds an item, in a tool's
+  parameters and a text format's schema, a config entry's, a checkpoint's and
+  a summary's request's, and in a presentation's `by`. `FindingMemberName`
+  blocks publishing unless accepted, so a session holding one is now held.
+
+### Changed
+
+- `agentredact scan`, `publish` and `export` go on with the other sessions when
+  the pass could not redact one, and return its error at the end.
+  `ErrResumeDiverged` says what to do: delete the redacted session and redact
+  again, or give a changed profile a new version.
+- **Format 0.28: the request of a compaction's summary is redacted.** Its
+  settings (instructions, tools, the texts of its `omit`, `extra`), the
+  items it added, and their images and blobs pass the rules, the findings,
+  the scan and the review as the same members elsewhere do, and its
+  `request_hash` is the one the redacted session rebuilds, given only when
+  the original's verified.
+- A structural redactor can leave out a call that has a `result` (since
+  0.15), an item a `presentation` names (since 0.26), a call whose agent's
+  words an item's `from_link` ties to it (a `peer`'s since 0.14, any
+  callee's since 0.28): the first two leave with it, and the item loses its
+  `from_link` and its trigger's `callee`, and is reported
+  (`restates-left-out`). Each was refused before.
+- Dependencies: agentsession v0.0.49, up from v0.0.45, so a redacted session
+  is now written in format 0.28, which a reader of 0.27 refuses, and
+  agentpolicy v0.0.23, up from v0.0.22. An `env` entry's `place` (0.25) is removed whole, whatever the
+  profile.
+
+### Fixed
+
+- An `omit` whose listed items were all left out was dropped with the
+  `outputs` and `images` it also held; an entry left out of its `outputs`
+  lists was named by what stood in its place, or refused; and so was the
+  one its `images`' `before` names, which bounds a range from below. The
+  lists now lose the entry, and `before` names the first one kept from it
+  on, in a config entry, a checkpoint and a summary's request.
+
 ## v0.0.8 - 2026-12-15
 
 ### Security
