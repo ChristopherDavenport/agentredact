@@ -57,9 +57,9 @@ where it differs.
   callee's since 0.28): the first two leave with it, and the item loses its
   `from_link` and its trigger's `callee`, and is reported
   (`restates-left-out`). Each was refused before.
-- Dependencies: agentsession's release of format 0.28, up from v0.0.45, so
-  a redacted session is now written in that format, which a reader of 0.27
-  refuses. An `env` entry's `place` (0.25) is removed whole, whatever the
+- Dependencies: agentsession v0.0.49, up from v0.0.45, so a redacted session
+  is now written in format 0.28, which a reader of 0.27 refuses, and
+  agentpolicy v0.0.23, up from v0.0.22. An `env` entry's `place` (0.25) is removed whole, whatever the
   profile.
 
 ### Fixed
