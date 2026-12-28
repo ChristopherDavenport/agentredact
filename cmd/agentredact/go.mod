@@ -20,3 +20,7 @@ require (
 	github.com/ChristopherDavenport/agenttool v0.0.36 // indirect
 	github.com/ChristopherDavenport/agentturn v0.0.49 // indirect
 )
+
+replace github.com/ChristopherDavenport/agentredact => ../..
+
+replace github.com/ChristopherDavenport/agentredact/secrets => ../../secrets

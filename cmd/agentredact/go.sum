@@ -1,9 +1,5 @@
 github.com/ChristopherDavenport/agentpolicy v0.0.23 h1:nE+vXXdO9w/OMM2k7YegqronxRW38KIkJgkjq0xo/NU=
 github.com/ChristopherDavenport/agentpolicy v0.0.23/go.mod h1:pQpWUPH/DIpnB2T83KYa7iI3xRgOc5BKqDp1EWhh3FE=
-github.com/ChristopherDavenport/agentredact v0.0.9 h1:/JrRT1l6YjF93xvRh5Mqb8McHTefDEqwVH2MmSOMH/I=
-github.com/ChristopherDavenport/agentredact v0.0.9/go.mod h1:9AGuNsyhEHqOz6dNMGG6bWrHBDt9FACrS1mHlmywUYs=
-github.com/ChristopherDavenport/agentredact/secrets v0.0.9 h1:HQn4deyz9bthmwNGmtVt8wmX5G1HLKnyZF7Q87lsS98=
-github.com/ChristopherDavenport/agentredact/secrets v0.0.9/go.mod h1:7OiSEvCQTOCrByjsq0MF3K03lnrgU9h0YiNfS2XHQ4o=
 github.com/ChristopherDavenport/agentsession v0.0.49 h1:hjzQGnMbC10lAMWZfoH8eE68cH1WdcdeMxxy7PzArvk=
 github.com/ChristopherDavenport/agentsession v0.0.49/go.mod h1:T/EgwbpLGMzKmb67i/ngmiA2Ljtw2+EGuyMaJTUz5Go=
 github.com/ChristopherDavenport/agenttool v0.0.36 h1:9WMHObb2AjcINstG/H8Z6YObb1AQ7l/xKLgPcs6eqRE=
