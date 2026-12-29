@@ -615,7 +615,7 @@ out := r.Reader(server.Stdout(), func(name string, n int) { log.Printf("redacted
 
 ## Development
 
-Go 1.25 or later.
+Go 1.26 or later.
 
 ```sh
 make build

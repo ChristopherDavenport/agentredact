@@ -1,6 +1,6 @@
 module github.com/ChristopherDavenport/agentredact/cmd/agentredact
 
-go 1.25.0
+go 1.26.0
 
 // The agentredact requirements name the version this module is released
 // at, and the replaces below point at the tree so the release commit can
@@ -10,15 +10,15 @@ go 1.25.0
 require (
 	github.com/ChristopherDavenport/agentredact v0.0.9
 	github.com/ChristopherDavenport/agentredact/secrets v0.0.9 // indirect
-	github.com/ChristopherDavenport/agentsession v0.0.49
+	github.com/ChristopherDavenport/agentsession v0.0.50
 )
 
-require github.com/ChristopherDavenport/openresponses v0.0.27
+require github.com/ChristopherDavenport/openresponses v0.0.28
 
 require (
-	github.com/ChristopherDavenport/agentpolicy v0.0.24 // indirect
-	github.com/ChristopherDavenport/agenttool v0.0.51 // indirect
-	github.com/ChristopherDavenport/agentturn v0.0.67 // indirect
+	github.com/ChristopherDavenport/agentpolicy v0.0.25 // indirect
+	github.com/ChristopherDavenport/agenttool v0.0.52 // indirect
+	github.com/ChristopherDavenport/agentturn v0.0.68 // indirect
 )
 
 replace github.com/ChristopherDavenport/agentredact => ../..

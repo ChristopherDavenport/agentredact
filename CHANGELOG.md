@@ -7,8 +7,11 @@ versions may break the API.
 
 ## Unreleased
 
-- Dependencies: agentpolicy v0.0.24, up from v0.0.23, and openresponses
-  v0.0.27, up from v0.0.23.
+- **Breaking.** The module requires Go 1.26 (was 1.25), as openresponses
+  does from v0.0.28. A module that requires this one has to declare Go 1.26
+  too.
+- Dependencies: agentpolicy v0.0.25, up from v0.0.23; agentsession v0.0.50,
+  up from v0.0.49; openresponses v0.0.28, up from v0.0.23.
 
 ## v0.0.9 - 2026-12-27
 
