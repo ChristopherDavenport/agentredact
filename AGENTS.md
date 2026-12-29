@@ -10,7 +10,7 @@ before writing code. Issues #2–#6 track the parts.
 ## Module
 
 - Module path: `github.com/ChristopherDavenport/agentredact`.
-- Go 1.25 is the floor.
+- Go 1.26 is the floor.
 - Packages: `agentredact` at the root (the redactors, profiles and the
   store-wide pass); `scan`, `review` and `publish` as their issues land;
   `cmd/agentredact`, the command.
