@@ -13,12 +13,12 @@ require (
 	github.com/ChristopherDavenport/agentsession v0.0.49
 )
 
-require github.com/ChristopherDavenport/openresponses v0.0.23
+require github.com/ChristopherDavenport/openresponses v0.0.27
 
 require (
-	github.com/ChristopherDavenport/agentpolicy v0.0.23 // indirect
-	github.com/ChristopherDavenport/agenttool v0.0.36 // indirect
-	github.com/ChristopherDavenport/agentturn v0.0.49 // indirect
+	github.com/ChristopherDavenport/agentpolicy v0.0.24 // indirect
+	github.com/ChristopherDavenport/agenttool v0.0.51 // indirect
+	github.com/ChristopherDavenport/agentturn v0.0.67 // indirect
 )
 
 replace github.com/ChristopherDavenport/agentredact => ../..
