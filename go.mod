@@ -11,7 +11,7 @@ go 1.26.0
 // meant for go install lives in a module of its own (AGENTS.md).
 require (
 	github.com/ChristopherDavenport/agentpolicy v0.0.25
-	github.com/ChristopherDavenport/agentredact/secrets v0.0.9
+	github.com/ChristopherDavenport/agentredact/secrets v0.0.10
 	github.com/ChristopherDavenport/agentsession v0.0.50
 	github.com/ChristopherDavenport/openresponses v0.0.28
 )

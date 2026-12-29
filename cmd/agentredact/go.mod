@@ -8,8 +8,8 @@ go 1.26.0
 // extracted skips this module, the tree having moved on from the version
 // required; make check builds it against the tree.
 require (
-	github.com/ChristopherDavenport/agentredact v0.0.9
-	github.com/ChristopherDavenport/agentredact/secrets v0.0.9 // indirect
+	github.com/ChristopherDavenport/agentredact v0.0.10
+	github.com/ChristopherDavenport/agentredact/secrets v0.0.10 // indirect
 	github.com/ChristopherDavenport/agentsession v0.0.50
 )
 
